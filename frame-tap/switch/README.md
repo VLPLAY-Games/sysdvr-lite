@@ -6,7 +6,7 @@ Upstream GPL-2.0 LICENSE and NOTICE apply. These are the sysdvr-lite 2.0.0 conso
 based on upstream v0.7.23; they are not an upstream Frame Tap release. Patch 0001 alone adds only source metadata.
 
 Base console build: **0.7.23-dock-usb-profile1**. Apply
-0001 through 0007 in order. Patch 0005 adds the three capture profiles,
+0001 through 0012 in order. Patch 0005 adds the three capture profiles,
 USB-only module/app/overlay and removes online extras/updating. See
 `USB-ONLY-PROFILES.md` for behavior, migration and build/test details.
 The individual source1/source2/source3/source4 descriptions below record
@@ -89,3 +89,35 @@ real transition, recovery, other-game and compatibility validation.
 Patch `0006-keep-display-off-across-sources.patch` retains backlight-off across game/HOME capture handoffs while USB remains configured and streaming is enabled; unplugging USB restores the backlight. Failed backlight calls are retried.
 
 Patch `0007-home-menu-60fps.patch` gives UI capture sessions a 60 FPS cap. Game sessions retain the selected profile; no clock changes. Native HOME remains 720p.
+
+### Capture and applet audio follow-up (patch 0008)
+
+The test module extends separate-buffer discovery to the boundaries of device
+mapping runs; a split or merged mapping must not silently exclude a real slot.
+The temporal slot matcher still validates the candidates. Controllers and Settings
+use their own recorder while present during UI capture. An Album capture uses its
+explicit live process ID and carries menu source metadata. HOME/app recorder
+submissions use 1024-byte buffers; game recorder buffers remain 4096 bytes.
+Overlay snapshots are confirmed by a second read and published surfaces remain
+pinned until the synchronous VIC job finishes. Console tests confirmed normal
+Witcher 3 video, Controllers audio, reduced menu audio delay and artifact-free
+Ultrahand navigation in the tested scenarios. These checks do not establish
+compatibility with every game or exclude the open issues below.
+
+Patch 0009 retries focus-observer registration after a transient service-session
+limit, once PM confirms no application is running. Domain and pointer-buffer
+safety checks remain mandatory. Release USB initialization no longer spends ten
+seconds waiting for a cable before registering video/focus observers. Applications
+that had opened their display before the module started still need a fresh launch.
+
+Patch 0010 also treats explicit focus state 2 (LibraryApplet open) as a system UI
+source. Patch 0011 rejects overlapping extra buffer-boundary candidates: an
+interior address of the same buffer otherwise defeats the temporal matcher's
+confidence margin. The regression fixture uses the observed 40 KiB alias from
+The Witcher 3 and verifies that independent slots can be matched again. The Witcher 3 game/dialog/HOME return cycle was validated on the console.
+
+Patch 0012 explicitly selects PhotoViewer audio when Album is displayed through
+the shared UI source, in addition to the direct Album swapchain path. Album screenshot-navigation and saved-video sound were validated on the console.
+
+The first-opening Ultrahand capture experiment was withdrawn after ghosting
+and corruption during closing. See [known issues](../../docs/KNOWN-ISSUES.md).

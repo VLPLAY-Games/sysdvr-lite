@@ -1,0 +1,19 @@
+--- a/tier4/applet-mitm/source/applet_mitm_audio.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.cpp
+@@ -394,6 +394,7 @@
+         constexpr u64 PlayerSelectId = UINT64_C(0x0100000000001007);
+         constexpr u64 ControllerId = UINT64_C(0x0100000000001003);
+         constexpr u64 SettingsId = UINT64_C(0x010000000000100E);
++        constexpr u64 PhotoViewerId = UINT64_C(0x010000000000100D);
+ 
+         /* Library applets own separate audio mixes. Only select these
+          * during UI capture; an Album swapchain has an explicit live PID. */
+@@ -402,7 +403,7 @@
+             if (g_viewer_dock_source.load(std::memory_order_relaxed)) {
+                 const u64 live = g_live_pid.load(std::memory_order_relaxed);
+                 if (live != 0 && live == g_applet_target_pid.load(std::memory_order_relaxed)) { return live; }
+-                for (const u64 id : {ControllerId, PlayerSelectId, SettingsId}) {
++                for (const u64 id : {ControllerId, PlayerSelectId, SettingsId, PhotoViewerId}) {
+                     if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{id})) && pid.value != 0) { return pid.value; }
+                 }
+             }

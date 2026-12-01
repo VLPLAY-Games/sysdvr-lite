@@ -47,6 +47,18 @@ jobs:
           git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0006-keep-display-off-across-sources.patch"
           git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0007-home-menu-60fps.patch"
           git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0007-home-menu-60fps.patch"
+          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0008-fix-applet-audio-and-capture.patch"
+          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0008-fix-applet-audio-and-capture.patch"
+          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0009-retry-focus-observer-after-startup.patch"
+          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0009-retry-focus-observer-after-startup.patch"
+          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0010-capture-library-applet-focus.patch"
+          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0010-capture-library-applet-focus.patch"
+          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0011-reject-overlapping-buffer-candidates.patch"
+          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0011-reject-overlapping-buffer-candidates.patch"
+          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0012-select-album-audio-in-shared-ui.patch"
+          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0012-select-album-audio-in-shared-ui.patch"
+          c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/slot_candidates_test.cpp -o /tmp/sft-slot-test
+          /tmp/sft-slot-test
           c++ -std=c++17 -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/source_message_test.cpp -o /tmp/sft-source-test
           /tmp/sft-source-test
           c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source -I /tmp/upstream-sft/common frame-tap/switch/tests/profile_test.cpp -o /tmp/sft-profile-test
