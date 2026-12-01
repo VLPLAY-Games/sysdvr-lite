@@ -2,7 +2,7 @@
 # Install the 2.0.0 coordinator and its two isolated display clients.
 set -eu
 [ "$(id -u)" = 0 ] || { echo 'Run as root.' >&2; exit 1; }
-base=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 build=${1:?usage: deploy.sh BUILD_DIR}
 prefix=/opt/sysdvr-dock-2.0.0
 for binary in frame-tap-video dock-waiting; do test -x "$build/$binary"; done
