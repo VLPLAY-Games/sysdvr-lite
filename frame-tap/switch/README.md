@@ -3,7 +3,14 @@
 Upstream: https://github.com/TomasUribe/switch-frame-tap
 Base: v0.7.23, a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4.
 Upstream GPL-2.0 LICENSE and NOTICE apply. This is a development patch,
-not a published Switch release. FPS profiles are not implemented by this patch.
+not a published Switch release. Patch 0001 alone adds only source metadata.
+
+Current combined development build: **0.7.23-dock-usb-profile1**. Apply
+0001 through 0005 in order. Patch 0005 adds the three capture profiles,
+USB-only module/app/overlay and removes online extras/updating. See
+`USB-ONLY-PROFILES.md` for behavior, migration and build/test details.
+The individual source1/source2/source3/source4 descriptions below record
+earlier development steps, not separate components to install together.
 
 Apply `0001-explicit-source-metadata.patch` with `git apply` in a clean checkout
 of the base. It adds the optional SFTM command, which asks for the two source
@@ -37,3 +44,44 @@ The dock must first be built with source-flag support. Back up the existing
 Switch `0100000000000C20/exefs.nsp` before testing a new module. Preserve the
 manager, donor and configuration. Runtime menu/game audio and compatibility
 still require console validation; a successful build alone does not prove them.
+
+## Experimental player-selection audio (source2)
+
+Apply `0002-player-select-menu-audio.patch` after patch 0001. During an
+explicit UI capture session, and only for a viewer that negotiated SFTM,
+the HOME recorder selects playerSelect (program 0100000000001007) when
+that process exists, otherwise qlaunch. It checks for a process change
+at most every 100 ms and reopens the existing recorder. No new thread,
+PCM buffer, clock change or game audio-path change is introduced.
+
+This is a targeted experiment, not general foreground-app tracking. It
+still needs console validation, including return to HOME/game and
+whether playerSelect's process lifetime matches its visible lifetime.
+The diagnostic module version is `0.7.23-dock-source2`.
+
+## Diagnostic focus observer (source3)
+
+Patch `0003-observe-game-focus.patch` applies after 0002. It wraps the
+retail game's common-state getter and logs changes returned by its own
+GetCurrentFocusState request (cmd9). The original result/value is returned
+to the game. No events are consumed, focus is not changed, and no polling
+thread or capture-switch rule is added. Retail operation/performance mode
+and resolution requests forward unchanged; existing synthetic docked
+answers remain restricted to opted-in homebrew. Version source3. This
+requires real console validation before using focus to switch sources.
+
+## Focus-based HOME handoff experiment (source4)
+
+Patch `0004-switch-ui-on-explicit-background.patch` applies after 0003.
+It retains the last retail focus query as one atomic PID+state snapshot.
+Only Background (3) for the exact application PID, with SFTM negotiated,
+permits switching a game capture to UI without requiring a present stall.
+The live selector ignores that background game's presents; the UI session
+also ignores its background presents as a resume signal. A later InFocus
+query permits its presents to resume game capture normally. Unknown PID,
+no observed state, OutOfFocus (library applet) and stock viewers retain
+upstream fallback behavior. No audio pipeline or clock changes.
+
+Runtime evidence for source3 on firmware22.5.0: Persona PID143 reports
+InFocus1 → Background3 on HOME → InFocus1 on return. Source4 still needs
+real transition, recovery, other-game and compatibility validation.

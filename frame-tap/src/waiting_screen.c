@@ -3,6 +3,7 @@
 #include "ui_language.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 enum { BG=0x10151D, PANEL=0x19222E, WHITE=0xF0F4FA, SOFT=0xBAC6D5, MUTED=0x8594A8,
        GREEN=0x64DC9B, YELLOW=0xFFD078, RED=0xFF8585, BLUE=0x7EBBFF };
@@ -30,7 +31,7 @@ static void text(uint8_t *p,int W,int H,unsigned stride,int x,int y,const char *
         x+=FONT_CELL_W*scale;
     }
 }
-void waiting_screen_draw(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
+static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
                          int gpu,int game_missing,hdmi_warning warning,const char *version)
 {
     int sc=W>=1920 && H>=1080 ? 2 : 1;
@@ -55,8 +56,10 @@ void waiting_screen_draw(uint8_t *p,int W,int H,unsigned stride,const char *deco
         int y=top, x=left+24*sc;
         rect(p,W,H,stride,x,y+130*sc,panel_w-24*sc,96*sc,PANEL);
         rect(p,W,H,stride,x,y+130*sc,4*sc,96*sc,BLUE);
-        const char *title=ru?(game_missing?"Ожидание игры":"Док готов. Подключите Switch"):
-                              (game_missing?"Waiting for your game":"Dock ready. Connect your Switch");
+        const char *title=game_missing==2?(ru?"Frame Tap подключён":"Frame Tap connected"):
+                          game_missing==3?(ru?"Frame Tap: ожидание изображения":"Frame Tap: waiting for video"):
+                          ru?(game_missing?"Ожидание игры":"Док готов. Подключите Switch"):
+                             (game_missing?"Waiting for your game":"Dock ready. Connect your Switch");
         text(p,W,H,stride,x,y,title,WHITE,2*sc);
         const char *video=ru?(hardware?"Аппаратное декодирование":software?"Программное декодирование":off?"Изображение: декодирование отключено":"Изображение: неизвестный декодер"):
                              (hardware?"Hardware video decoding":software?"Software video decoding":off?"Video: decoding disabled":"Video: unknown decoder");
@@ -67,15 +70,40 @@ void waiting_screen_draw(uint8_t *p,int W,int H,unsigned stride,const char *deco
                                           (hdmi_audio_enabled()?"HDMI audio supported | speakers / headphones":"Audio: custom output selected")):
             hdmi_audio_message(warning,ru);
         text(p,W,H,stride,x+24*sc,y+182*sc,sound,audio_color,sc);
-        const char *instruction=ru?(game_missing?"Вернитесь в игру. Экран погас? Нажмите питание дважды.":
-                                                                 "Запустите игру | Подключите USB | SysDVR в режиме USB"):
-                                         (game_missing?"Return to your game. Screen off? Press Power twice.":
-                                                       "Start a game | Connect USB | SysDVR USB mode");
+        const char *instruction=game_missing>=2?(ru?"Закройте системное окно или вернитесь в HOME / игру.":
+                                                     "Close the system applet or return to HOME / your game."):
+                                game_missing?(ru?"Вернитесь в игру. Экран погас? Нажмите питание дважды.":
+                                                  "Return to your game. Screen off? Press Power twice."):
+                                             (ru?"Подключите USB | SysDVR или Frame Tap в режиме USB":
+                                                  "Connect USB | SysDVR or Frame Tap in USB mode");
         text(p,W,H,stride,x,y+72*sc,instruction,SOFT,sc);
     }
     char footer[256];
-    snprintf(footer,sizeof footer,"sysdvr-lite %s  |  Decoder: %s  |  %s",version,decoder?decoder:"none",gpu?"GPU conversion":"CPU conversion");
+    snprintf(footer,sizeof footer,"sysdvr-lite %s  |  %s",version,
+             game_missing?(gpu?"Frame Tap | Cedrus + GPU":"Frame Tap | Waiting for video"):
+                          "SysDVR / Frame Tap | Automatic USB source");
     text(p,W,H,stride,left+24*sc,top+252*sc,footer,MUTED,sc);
     snprintf(footer,sizeof footer,"Audio device: %s",audio?audio:"off");
     text(p,W,H,stride,left+24*sc,top+284*sc,footer,MUTED,sc);
+}
+
+void waiting_screen_draw(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
+                         int gpu,int game_missing,hdmi_warning warning,const char *version)
+{
+    /* Keep the 720p layout's apparent size on 1080p scanout. Scale the whole
+     * static panel once per state change, not each video frame. */
+    if(W>=1600 && H>=900) {
+        const int vw=1280,vh=720;
+        uint8_t *base=malloc((size_t)vw*vh*4);
+        if(base) {
+            draw_base(base,vw,vh,(unsigned)vw*4,decoder,audio,gpu,game_missing,warning,version);
+            for(int y=0;y<H;y++) {
+                uint32_t *out=(uint32_t *)(p+(size_t)y*stride);
+                const uint32_t *in=(const uint32_t *)(base+(size_t)(y*vh/H)*vw*4);
+                for(int x=0;x<W;x++)out[x]=in[x*vw/W];
+            }
+            free(base);return;
+        }
+    }
+    draw_base(p,W,H,stride,decoder,audio,gpu,game_missing,warning,version);
 }

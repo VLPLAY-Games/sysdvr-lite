@@ -1,0 +1,28 @@
+[Unit]
+Description=Frame Tap USB dock client
+After=sysdvr-dock.service sound.target
+PartOf=sysdvr-dock.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+EnvironmentFile=-/etc/default/sysdvr-lite
+Environment=MESA_SHADER_CACHE_DISABLE=true
+ExecStart=/opt/sysdvr-dock-2.0.0/bin/frame-tap-video --continuous
+Restart=always
+RestartSec=3
+TimeoutStopSec=8
+WatchdogSec=20
+WatchdogSignal=SIGKILL
+NotifyAccess=main
+Nice=-5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ReadWritePaths=-/sys/devices/platform/leds/leds/green:status
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

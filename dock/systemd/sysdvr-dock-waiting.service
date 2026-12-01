@@ -1,0 +1,24 @@
+[Unit]
+Description=USB dock waiting screen
+After=sysdvr-dock.service
+PartOf=sysdvr-dock.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+EnvironmentFile=-/etc/default/sysdvr-lite
+Environment=MESA_SHADER_CACHE_DISABLE=true
+ExecStart=/opt/sysdvr-dock-2.0.0/bin/dock-waiting
+Restart=always
+RestartSec=3
+TimeoutStopSec=8
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ReadWritePaths=-/sys/devices/platform/leds/leds/green:status
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

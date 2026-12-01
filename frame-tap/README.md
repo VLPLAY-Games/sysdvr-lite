@@ -89,8 +89,7 @@ and received 3572 PCM packets: zero ALSA underruns/write errors, software
 queue overflows or decoder errors. Nine obsolete presentations were omitted.
 PCM had no sequence discontinuities; the longest observed interarrival gap
 was 60.760ms. This remains a limited test, not proof of universal stability.
-HOME from a clean boot is verified with picture and sound; Persona to HOME
-without closing the game remains unresolved upstream/source switching behavior.
+These control runs preceded the optional Switch source/menu patches below.
 
 ## Current development checkpoint
 
@@ -99,14 +98,48 @@ SFTM. Only a tagged menu session can use the larger PCM reservoir. Tagged games
 and stock/unknown sources retain the original low-latency budget. Source changes
 cancel old writes and clear menu backlog before game audio. The new byte FIFO,
 source-flag parser and generation accounting have passed sanitizer and ARM64
-unit tests. Console validation of this optional module is still pending.
+unit tests.
+
+On firmware 22.5.0, the optional `source4` module has now passed a manual
+Persona game -> HOME -> game check at 720p and at 1080p, with live menu
+picture/sound and restored game audio. The user reports a pause during
+handoff, without persistent lag after returning. The client log confirms
+menu/game source changes and restoration of the original game PCM budget.
+Profile-selection sounds required recording playerSelect's own applet mix,
+rather than qlaunch's mix alone; the user confirmed these sounds with source2.
+
+This is not yet a clean overall audio-stability result: the source4 mixed
+transition run had 12 ALSA underruns/write errors, zero queue overflows and
+`failed=0`. Steady game and transition errors must be evaluated separately.
+Focus handling is based on the game's own AM focus query, matched to its PID;
+it does not consume events or alter the answer returned to the game. Both
+the profile-selection and focus handoff changes require an SFTM viewer.
+
+A separate source4 120s steady-game 1080p run decoded 3578 frames and
+displayed 3570 (eight obsolete presentations omitted), receiving 3578 PCM
+packets. It completed with zero ALSA underruns/write errors, queue overflows
+or client failure; no stale audio was discarded. This clean control does
+not prove that every underrun in the mixed run occurred during handoff.
 
 The source-only Switch patch and pinned build instructions are in `switch/`.
 A separate CI workflow builds/tests this component and checks that every tracked
 v1.3.1 file is unchanged. Test recordings and SDK/build dependencies are not
 part of the repository.
 
-Outstanding release work: complete menu audio and HOME transitions, USB/HDMI
-reconnect and source manager, installer/update integration, the three Switch FPS
-profiles, comparative latency/load tests and longer stability checks, user docs
-and release packaging. Witcher3 audio is a separate deferred investigation.
+The permanent USB source manager is now in `../dock/`; it selects the untouched
+SysDVR service, the continuous Frame Tap client, or a static common waiting
+screen. Frame Tap USB/HDMI replug, watchdog recovery and boot persistence have
+passed physical tests; a real SysDVR console selection test was explicitly
+deferred by the user. A brief console/black flash during worker handoff remains.
+
+The optional Switch build now offers 720p30 / 720p60 / 1080p30 in the manager
+and overlay and removes network streaming/discovery, online downloads/updating
+and their settings. Protocol SFTR remains USB-compatible. Real HOME tests
+confirmed about 30/60 FPS after profile changes; Persona1080 plus HOME return
+also worked. The common waiting panel now keeps the apparent 720p text size
+on a 1080p output; it is scaled only when the static screen changes.
+
+Outstanding release work: broader menu/HOME and audio stability validation,
+real SysDVR selection, public installer/update integration, comparative
+latency/load and heavy-game tests, longer stability checks, user docs and
+release packaging. Witcher3 audio is a separate deferred investigation.

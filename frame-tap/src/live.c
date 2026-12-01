@@ -7,6 +7,9 @@
 #include "audio.h"
 #include "sft_pcm_pending.h"
 #include "sft_pcm_fade.h"
+#include "status_led.h"
+#include "hdmi_audio.h"
+#include "dock_notify.h"
 #include <libusb.h>
 #include <pthread.h>
 #include <signal.h>
@@ -37,6 +40,9 @@ typedef struct {
     int timing_enabled; unsigned timing_count;
     struct { double at; unsigned seq,bytes,pending; } timing[8192];
     sft_header current; atomic_int need_key;
+    _Atomic double last_video_arrival;
+    atomic_uint status_reason;
+    atomic_int metadata_known, renew_metadata;
 } session;
 static void decoded(void *ctx,const frame *f) {
     session *s=ctx;
@@ -64,17 +70,35 @@ static void *video_thread(void *ctx) {
     if(!s->screen || !s->dec || !s->screen->video_ready(s->screen)) { atomic_store(&s->failed,1); atomic_store(&s->stop,1); }
     if(s->dec){s->dec->cb=decoded;s->dec->cb_ctx=s;}
     pthread_mutex_lock(&s->lock); s->initialized=1; pthread_cond_broadcast(&s->changed); pthread_mutex_unlock(&s->lock);
-    int ready=0,have_last=0; uint32_t last_sequence=0; unsigned w=0,h=0;
+    int ready=0,have_last=0,waiting=0; uint32_t last_sequence=0; unsigned w=0,h=0;
+    double stats_start=0;unsigned stats_decoded=0,stats_shown=0;
     while(!atomic_load(&s->stop)) {
         pthread_mutex_lock(&s->lock);
-        while(!s->count && !atomic_load(&s->stop))pthread_cond_wait(&s->changed,&s->lock);
+        while(!s->count && !atomic_load(&s->stop)) {
+            struct timespec until;clock_gettime(CLOCK_REALTIME,&until);until.tv_nsec+=500000000;
+            if(until.tv_nsec>=1000000000){until.tv_nsec-=1000000000;until.tv_sec++;}
+            pthread_cond_timedwait(&s->changed,&s->lock,&until);
+            if(!s->count && !atomic_load(&s->stop)) {
+                pthread_mutex_unlock(&s->lock);
+                double last=atomic_load(&s->last_video_arrival);
+                if(!last || now()-last>1.5) {
+                    unsigned reason=atomic_load(&s->status_reason);
+                    status_led_waiting();
+                    s->screen->waiting(s->screen,"v4l2","plughw:CARD=HDMI,DEV=0",reason==10?2:3);
+                    waiting=1;
+                }
+                pthread_mutex_lock(&s->lock);
+            }
+        }
         if(atomic_load(&s->stop)){pthread_mutex_unlock(&s->lock);break;}
         item *p=&s->q[s->head];
         pthread_mutex_unlock(&s->lock);
+        if(waiting){s->screen->resume(s->screen);waiting=0;}
         int restart=(have_last && p->h.sequence!=last_sequence+1) || (w && (w!=p->h.width || h!=p->h.height));
         if(restart)ready=0;
         if(!ready && !(p->h.flags&SFT_KEY))atomic_store(&s->need_key,1);
         if(!ready && (p->h.flags&SFT_KEY)) {
+            stats_start=now();stats_decoded=s->decoded;stats_shown=s->frames;
             s->screen->reset_video(s->screen);
             if(s->dec){s->dec->close(s->dec);free(s->dec);}
             s->dec=decoder_v4l2_new(&opts);
@@ -87,7 +111,13 @@ static void *video_thread(void *ctx) {
         if(ready && s->dec->decode(s->dec,p->data,p->h.length,p->h.sequence)) {
             atomic_store(&s->failed,1);atomic_store(&s->stop,1);
         }
-        double video_ms=(now()-video_start)*1000;
+        double video_end=now(),video_ms=(video_end-video_start)*1000;
+        if(stats_start && video_end-stats_start>=10) {
+            fprintf(stderr,"video interval: %ux%u decoded=%u shown=%u seconds=%.3f fps=%.2f\n",w,h,
+                    s->decoded-stats_decoded,s->frames-stats_shown,video_end-stats_start,
+                    (s->decoded-stats_decoded)/(video_end-stats_start));
+            stats_start=video_end;stats_decoded=s->decoded;stats_shown=s->frames;
+        }
         if(video_ms>s->max_video_ms)s->max_video_ms=video_ms;
         pthread_mutex_lock(&s->lock);s->head=(s->head+1)%QUEUE;s->count--;pthread_cond_broadcast(&s->changed);pthread_mutex_unlock(&s->lock);
     }
@@ -187,12 +217,20 @@ static int packet(void *ctx,const sft_header *h,const uint8_t *data) {
     if(h->flags&SFT_STATUS){
         if(h->length>=192) {
             unsigned reason=(unsigned)data[4]|(unsigned)data[5]<<8|(unsigned)data[6]<<16|(unsigned)data[7]<<24;
+            atomic_store(&s->status_reason,reason);
+            if(reason==10)atomic_store(&s->renew_metadata,1);
             fprintf(stderr,"console status %u: %.*s | %.*s\n",reason,64,(const char *)data+8,120,(const char *)data+72);
         } else fprintf(stderr,"console status (%u bytes)\n",h->length);
         return 0;
     }
+    if(h->flags&(SFT_AUDIO|SFT_H264)) {
+        int known=!!(h->flags&SFT_SOURCE_KNOWN);
+        if(!known && atomic_exchange(&s->metadata_known,0))atomic_store(&s->renew_metadata,1);
+        if(known)atomic_store(&s->metadata_known,1);
+    }
     if(h->flags&SFT_AUDIO){s->audio++;return audio_packet(s,h,data);}
     if(!(h->flags&SFT_H264))return 0;
+    atomic_store(&s->last_video_arrival,now());
     /* No SFTC is advertised yet; stock module performs dynamic crops itself. */
     if(h->flags&SFT_CROP) { fprintf(stderr,"unexpected viewer-side crop\n");return -1; }
     double queue_wait_start=now();
@@ -210,11 +248,13 @@ static int packet(void *ctx,const sft_header *h,const uint8_t *data) {
 }
 int main(int argc,char **argv) {
     double seconds=30;
-    if(argc==2){char *end;seconds=strtod(argv[1],&end);if(*end||!(seconds>0 && seconds<=3600))return 2;}
-    else if(argc!=1){fprintf(stderr,"usage: %s [seconds]\n",argv[0]);return 2;}
+    int continuous=argc==2 && !strcmp(argv[1],"--continuous");
+    if(argc==2 && !continuous){char *end;seconds=strtod(argv[1],&end);if(*end||!(seconds>0 && seconds<=3600))return 2;}
+    else if(argc!=1 && !continuous){fprintf(stderr,"usage: %s [seconds | --continuous]\n",argv[0]);return 2;}
     signal(SIGINT,on_signal);signal(SIGTERM,on_signal);
+    status_led_start();hdmi_audio_enable(1);
     session s={.lock=PTHREAD_MUTEX_INITIALIZER,.changed=PTHREAD_COND_INITIALIZER,
-               .audio_lock=PTHREAD_MUTEX_INITIALIZER,.audio_changed=PTHREAD_COND_INITIALIZER};
+               .audio_lock=PTHREAD_MUTEX_INITIALIZER,.audio_changed=PTHREAD_COND_INITIALIZER,.status_reason=10};
     const char *timing_path=getenv("SFT_AUDIO_TIMING");
     s.timing_enabled=timing_path!=NULL;
     pthread_t worker,audio_worker; int audio_started=0;
@@ -229,14 +269,23 @@ int main(int argc,char **argv) {
     dev=libusb_open_device_with_vid_pid(usb,0x1209,0x5f1e);
     if(!dev){fprintf(stderr,"Frame Tap not connected\n");rc=1;goto done;}
     if(libusb_claim_interface(dev,0)){fprintf(stderr,"cannot claim Frame Tap interface\n");rc=1;goto done;}claimed=1;
-    double start=now(),next_key=start;unsigned tries=0;
+    double start=now(),next_key=start,last_packet=start,next_metadata=start;
+    unsigned tries=0,metadata_tries=0;
     uint8_t buf[262144];
-    while(!interrupted && !atomic_load(&s.stop) && now()-start<seconds){
+    while(!interrupted && !atomic_load(&s.stop) && (continuous || now()-start<seconds)){
+        dock_notify_progress(now());
+        if(atomic_exchange(&s.renew_metadata,0)){metadata_tries=0;next_metadata=now();atomic_store(&s.metadata_known,0);}
+        if(!atomic_load(&s.metadata_known) && metadata_tries<14 && now()>=next_metadata) {
+            unsigned char source[]="SFTM";int sent=0;
+            libusb_bulk_transfer(dev,1,source,4,&sent,20);
+            metadata_tries++;next_metadata=now()+0.15;
+        }
         if(atomic_exchange(&s.need_key,0)){tries=0;next_key=now();}
         if(tries<14 && now()>=next_key){unsigned char key[]="SFTKSFTM";int sent=0;int r=libusb_bulk_transfer(dev,1,key,8,&sent,20);tries++;next_key=now()+0.15;if(!r&&sent==8)tries=14;}
         int got=0,r=libusb_bulk_transfer(dev,0x81,buf,sizeof buf,&got,100);
         if(r && r!=LIBUSB_ERROR_TIMEOUT){fprintf(stderr,"USB: %s\n",libusb_error_name(r));rc=1;break;}
-        if(got && sft_parser_feed(&parser,buf,(size_t)got,packet,&s)){rc=1;break;}
+        if(got){last_packet=now();if(sft_parser_feed(&parser,buf,(size_t)got,packet,&s)){rc=1;break;}}
+        if(continuous && now()-last_packet>15){fprintf(stderr,"USB: no stream or status packets for 15 seconds, reconnecting\n");rc=1;break;}
     }
 done:
     if(claimed){unsigned char bye[]="SFTQ";int sent=0;libusb_bulk_transfer(dev,1,bye,4,&sent,20);libusb_release_interface(dev,0);}

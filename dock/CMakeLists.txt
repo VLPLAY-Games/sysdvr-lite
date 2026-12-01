@@ -26,7 +26,7 @@ add_executable(frame-tap-video
   ${SFT}/src/live.c ${SFT}/src/decoder_cedrus.c ${SFT}/src/h264_parse.c
   ${SFT}/src/sink_drm.c ${SFT}/src/font.c ${SFT}/src/hdmi_audio.c
   ${SFT}/src/hdmi_warning.c ${SFT}/src/waiting_screen.c ${SFT}/src/ui_language.c
-  ${SFT}/src/status_led.c ${SFT}/src/audio_alsa.c)
+  ${SFT}/src/status_led.c ${SFT}/src/audio_alsa.c ${SFT}/src/dock_notify.c)
 target_compile_definitions(frame-tap-video PRIVATE HAVE_GL SYSDVR_VERSION="2.0.0-dev")
 target_compile_options(frame-tap-video PRIVATE -Wno-unused-parameter)
 target_link_libraries(frame-tap-video PRIVATE sft-protocol PkgConfig::USB PkgConfig::DISPLAY PkgConfig::ALSA Threads::Threads)
@@ -35,3 +35,14 @@ add_executable(sft-pcm-pending-test ${SFT}/tests/pcm_pending_test.c)
 target_include_directories(sft-pcm-pending-test PRIVATE ${SFT}/src)
 target_compile_options(sft-pcm-pending-test PRIVATE -UNDEBUG)
 add_test(NAME sft-pcm-pending COMMAND sft-pcm-pending-test)
+
+add_executable(dock-waiting ${SFT}/src/idle.c
+  ${SFT}/src/sink_drm.c ${SFT}/src/font.c ${SFT}/src/hdmi_audio.c
+  ${SFT}/src/hdmi_warning.c ${SFT}/src/waiting_screen.c ${SFT}/src/ui_language.c
+  ${SFT}/src/status_led.c)
+target_include_directories(dock-waiting PRIVATE ${SFT}/src)
+target_compile_definitions(dock-waiting PRIVATE HAVE_GL SYSDVR_VERSION="2.0.0-dev")
+target_compile_options(dock-waiting PRIVATE -Wno-unused-parameter)
+target_link_libraries(dock-waiting PRIVATE PkgConfig::DISPLAY Threads::Threads)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME dock-source-manager COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/source_manager_test.py)
