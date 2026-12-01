@@ -1,9 +1,9 @@
-name: Frame Tap prototype
+name: USB dock 2.0.0
 on:
   push:
-    paths: ['dock/**', 'frame-tap/**', '.github/workflows/frame-tap.yml']
+    paths: ['dock/**', 'frame-tap/**', 'install.sh', 'update.sh', 'tools/**', 'packages.txt', '.github/workflows/frame-tap.yml']
   pull_request:
-    paths: ['dock/**', 'frame-tap/**', '.github/workflows/frame-tap.yml']
+    paths: ['dock/**', 'frame-tap/**', 'install.sh', 'update.sh', 'tools/**', 'packages.txt', '.github/workflows/frame-tap.yml']
 jobs:
   protocol-and-isolation:
     runs-on: ubuntu-24.04
@@ -15,6 +15,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake pkg-config libusb-1.0-0-dev libdrm-dev libegl-dev libgles-dev libgbm-dev libasound2-dev
+      - name: Installation script syntax and shellcheck
+        run: |
+          sudo apt-get install -y shellcheck
+          shellcheck -x -S warning install.sh update.sh dock/deploy.sh tools/pack-release.sh tools/fetch-binary.sh
+          bash -n install.sh update.sh
+          sh -n dock/deploy.sh
       - name: Check frozen SysDVR 1.3.1
         run: python3 dock/check-legacy.py
       - name: Build independent component with sanitizers

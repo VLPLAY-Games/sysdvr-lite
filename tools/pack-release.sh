@@ -12,13 +12,19 @@ OUT="$(realpath -m "${2:?output file}")"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 cp "$BIN" "$tmp/sysdvr-lite"
 strip "$tmp/sysdvr-lite"
+DOCK_BUILD="${3:-${1}/dock}"
+for bin in frame-tap-video dock-waiting; do
+    [ -x "$DOCK_BUILD/$bin" ] || { echo "error: missing $DOCK_BUILD/$bin" >&2; exit 1; }
+    cp "$DOCK_BUILD/$bin" "$tmp/$bin"
+    strip "$tmp/$bin"
+done
 {
     echo "# Debian packages the prebuilt sysdvr-lite needs. The last ones are not linked: the GPU driver is"
     echo "# loaded at run time and the sound tools are used by the service and by doctor.sh"
-    for lib in $(readelf -d "$tmp/sysdvr-lite" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
-        ldd "$tmp/sysdvr-lite" | awk -v l="$lib" '$1 == l {print $3}'
+    for lib in $(readelf -d "$tmp/sysdvr-lite" "$tmp/frame-tap-video" "$tmp/dock-waiting" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
+        ldd "$tmp/sysdvr-lite" "$tmp/frame-tap-video" "$tmp/dock-waiting" | awk -v l="$lib" '$1 == l {print $3}'
     done | xargs -r readlink -f | xargs -r dpkg -S 2>/dev/null | cut -d: -f1 | sort -u
-    echo libgl1-mesa-dri; echo libegl-mesa0; echo alsa-utils; echo kbd; echo console-setup-linux
+    echo python3; echo libgl1-mesa-dri; echo libegl-mesa0; echo alsa-utils; echo kbd; echo console-setup-linux
 } > "$tmp/runtime-packages.txt"
-tar -C "$tmp" -czf "$OUT" sysdvr-lite runtime-packages.txt
+tar -C "$tmp" -czf "$OUT" sysdvr-lite frame-tap-video dock-waiting runtime-packages.txt
 echo "packed $OUT"; grep -vc '^#' "$tmp/runtime-packages.txt" | sed 's/^/runtime packages: /'

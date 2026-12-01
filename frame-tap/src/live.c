@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Initial hardware video/audio validation. No system service integration yet. */
+ * Frame Tap USB receiver and continuous systemd display worker. */
 #define _POSIX_C_SOURCE 200809L
 #include "sft_proto.h"
 #include "decoder.h"

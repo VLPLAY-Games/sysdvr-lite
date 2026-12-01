@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot installer for sysdvr-lite.
+# Installer for sysdvr-lite 2.0.0 (SysDVR + Frame Tap USB dock).
 #
 # SUPPORTED ONLY: Orange Pi Zero 2W running Armbian (Debian based).
 # It syncs the clock if needed, installs git and the build dependencies, clones the repository
@@ -99,7 +99,7 @@ if [ ! -f /etc/armbian-release ] && [ ! -f /boot/armbianEnv.txt ] && [ "$FORCE" 
 echo "Board: $MODEL / ${PRETTY_NAME:-} / kernel $(uname -r)"
 
 if [ "$ASSUME_YES" -ne 1 ]; then
-    echo "This will sync the clock, install packages, edit $ENV_FILE (CMA) and enable the sysdvr-lite service."
+    echo "This will sync the clock, install packages, edit $ENV_FILE (CMA) and enable the sysdvr-dock service."
     # when piped from curl stdin is the script, so the answer is read from the terminal
     { : </dev/tty; } 2>/dev/null || die "no terminal to ask on, run again with --yes"
     read -r -p "Continue? [y/N] " ans </dev/tty || ans=""
@@ -140,13 +140,12 @@ if [ -n "$SELF" ] && [ -f "$SELF" ]; then
     if [ -f "$SELF_DIR/CMakeLists.txt" ] && [ -f "$SELF_DIR/packages.txt" ]; then HERE="$SELF_DIR"; fi
 fi
 
-step "Updating the package lists (needs internet access)"
 export DEBIAN_FRONTEND=noninteractive
-apt-get "${APT_OPTS[@]}" update
 
 if [ -z "$HERE" ]; then
     if ! command -v git >/dev/null; then
         step "Installing git"
+        apt-get "${APT_OPTS[@]}" update
         apt-get "${APT_OPTS[@]}" install -y --no-install-recommends git ca-certificates
     fi
     step "Getting the source into $INSTALL_DIR"
@@ -188,7 +187,18 @@ else
     [ -f "$HERE/packages.txt" ] || die "$HERE/packages.txt not found: this is not a complete sysdvr-lite checkout"
     mapfile -t PACKAGES < <(grep -vE '^[[:space:]]*(#|$)' "$HERE/packages.txt")
     [ "${#PACKAGES[@]}" -gt 0 ] || die "$HERE/packages.txt lists no packages"
-    apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${PACKAGES[@]}"
+    MISSING=()
+    for package in "${PACKAGES[@]}"; do
+        if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" != installed ]; then
+            MISSING+=("$package")
+        fi
+    done
+    if [ "${#MISSING[@]}" -gt 0 ]; then
+        apt-get "${APT_OPTS[@]}" update
+        apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${MISSING[@]}"
+    else
+        echo "all packages are installed"
+    fi
 fi
 
 # ---- CMA ------------------------------------------------------------------------------------
@@ -273,24 +283,30 @@ fi
 sysdvr_set_language "$OPTS_FILE" "$INTERFACE_LANGUAGE"
 install -m 644 "$HERE/tools/sysdvr-lite.service" /etc/systemd/system/sysdvr-lite.service
 EXEC="$PREFIX/bin/sysdvr-lite $(sed -n 's/^SYSDVR_OPTS="\(.*\)"$/\1/p' "$OPTS_FILE")"
-systemctl daemon-reload
-systemctl enable sysdvr-lite.service
-if [ "$REBOOT_NEEDED" -eq 0 ]; then
-    systemctl restart sysdvr-lite.service
+if [ "$BINARY" -eq 1 ]; then
+    DOCK_BUILD=/opt/sysdvr-dock-2.0.0/bin
+else
+    step "Building the USB dock clients"
+    DOCK_BUILD="$HERE/build/dock"
+    cmake -S "$HERE/dock" -B "$DOCK_BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$DOCK_BUILD" --parallel 2
+    ctest --test-dir "$DOCK_BUILD" --output-on-failure
 fi
+step "Enabling automatic USB source selection"
+sh "$HERE/dock/deploy.sh" "$DOCK_BUILD"
 
 # ---- summary --------------------------------------------------------------------------------
 step "Done"
 [ -e /dev/video0 ] || echo "warning: /dev/video0 not found, the hardware decoder (cedrus) is not available; use --decoder ffmpeg"
-echo "Service:   sysdvr-lite (enabled, starts at boot)"
+echo "Service:   sysdvr-dock (enabled, starts at boot)"
 echo "Command:   $EXEC"
 echo "Source:    $HERE   (update later with: sudo $HERE/update.sh)"
-echo "Logs:      journalctl -u sysdvr-lite -f"
+echo "Logs:      journalctl -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-lite -f"
 if [ "$REBOOT_NEEDED" -eq 1 ]; then
     echo
     echo "The kernel settings changed: reboot now to apply them:  sudo reboot"
 else
-    echo "Plug in the Switch (SysDVR in USB mode), the picture should appear on the HDMI display."
+    echo "Plug in the Switch (SysDVR or Frame Tap in USB mode), the picture should appear on the HDMI display."
 fi
 }
 

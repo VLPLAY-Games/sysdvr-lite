@@ -745,6 +745,14 @@ static void reset_video(sink *s)
 #endif
 }
 
+/* CLOSEFB is available in Linux >=6.8. Use the UAPI directly so older
+ * libdrm headers/libraries can still build the client. */
+static int close_framebuffer(int fd,uint32_t fb)
+{
+    struct { uint32_t fb_id,pad; } request={fb,0};
+    return drmIoctl(fd,_IOC(_IOC_READ|_IOC_WRITE, DRM_IOCTL_BASE, 0xD0, sizeof(request)),&request);
+}
+
 static void cls(sink *s)
 {
     drm *d = s->priv;
@@ -758,7 +766,7 @@ static void cls(sink *s)
         if (d->buf[i].fb) {
             /* RMFB disables a plane that is still scanning this framebuffer.
              * CLOSEFB retains it until the next client replaces it at vblank. */
-            if(getenv("SYSDVR_DOCK_HANDOFF") && !drmModeCloseFB(d->fd,d->buf[i].fb)) {
+            if(getenv("SYSDVR_DOCK_HANDOFF") && !close_framebuffer(d->fd,d->buf[i].fb)) {
                 fprintf(stderr,"drm: released framebuffer %u without disabling scanout\n",d->buf[i].fb);
             } else {
                 drmModeRmFB(d->fd,d->buf[i].fb);

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.0 (2026-12-01)
+
+### Features
+- Add isolated Frame Tap USB reception with Cedrus hardware decoding and GPU/DRM output, alongside the unchanged SysDVR 1.3.1 runtime.
+- Automatically select the USB protocol; permanent coordinator, on-demand display workers, watchdog recovery and static localized waiting screens.
+- Add USB-only Switch app/module/overlay with 720p30, 720p60 and 1080p30 game profiles; HOME/system UI uses native 720p with a separate 60 FPS capture cap. Remove network transmission, discovery, network settings and online updater from this Switch build. No automatic overclocking.
+- Support focus-aware HOME/game transitions and player-selection audio, with explicit menu/game metadata and separate bounded audio policies.
+- Keep the Switch backlight off across HOME/game transitions when selected; restore it after USB disconnect.
+- Native-size antialiased waiting text and smooth DRM worker handoffs preserve scanout until the next frame.
+- Integrate both backends into installation, updates, language changes and complete Debian 13 arm64 binary packages.
+
+### Validation and limits
+- Hardware-tested USB/HDMI reconnect, boot, watchdog, HOME60/game1080p30 cycles, screen-off and waiting handoffs. Minute-long dock-only latency averages:15.1ms at720p30,18.1ms at1080p30; these exclude Switch capture/encoding and monitor processing. CMA128MiB retained about65MiB free at1080p30.
+- Physical SysDVR selection in the combined manager remains deferred; original runtime tests and build inputs are preserved. Rapid Frame Tap client restarts may require automatic synchronization retries. Witcher3 audio remains unverified.
+
+
 ## 1.3.1 (2026-11-23)
 
 ### Fixes

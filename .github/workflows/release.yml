@@ -26,6 +26,9 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           ./build/sysdvr-lite --version
+          cmake -S dock -B build/dock -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/dock --parallel 2
+          ctest --test-dir build/dock --output-on-failure
 
       - name: Pack
         run: |

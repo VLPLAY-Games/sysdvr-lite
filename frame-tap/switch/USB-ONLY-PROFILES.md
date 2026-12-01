@@ -1,4 +1,4 @@
-# Experimental Frame Tap USB Dock
+# Frame Tap USB Dock — sysdvr-lite 2.0.0
 
 Pinned upstream: TomasUribe/switch-frame-tap v0.7.23,
 `a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4`, GPL-2.0.
@@ -71,3 +71,5 @@ USB-only transport despite obsolete network keys, and overlay persistence.
 Real-console tests are required beyond those tests. Profile rate readings
 are stream FPS, not game FPS or end-to-end latency. Binary size reductions
 are not measurements of runtime memory savings.
+
+HOME and system UI capture use a separate 60 FPS cap. Game sessions reload the selected profile cap; returning from HOME does not promote a 30 FPS game profile to 60. Native HOME is 720p. Screen-off persists across capture-session transitions.

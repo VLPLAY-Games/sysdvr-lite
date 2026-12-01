@@ -2,15 +2,15 @@
 
 Upstream: https://github.com/TomasUribe/switch-frame-tap
 Base: v0.7.23, a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4.
-Upstream GPL-2.0 LICENSE and NOTICE apply. This is a development patch,
-not a published Switch release. Patch 0001 alone adds only source metadata.
+Upstream GPL-2.0 LICENSE and NOTICE apply. These are the sysdvr-lite 2.0.0 console patches,
+based on upstream v0.7.23; they are not an upstream Frame Tap release. Patch 0001 alone adds only source metadata.
 
-Current combined development build: **0.7.23-dock-usb-profile1**. Apply
+Base console build: **0.7.23-dock-usb-profile1**. Apply
 0001 through 0007 in order. Patch 0005 adds the three capture profiles,
 USB-only module/app/overlay and removes online extras/updating. See
 `USB-ONLY-PROFILES.md` for behavior, migration and build/test details.
 The individual source1/source2/source3/source4 descriptions below record
-earlier development steps, not separate components to install together.
+earlier implementation steps, not separate components to install together.
 
 Apply `0001-explicit-source-metadata.patch` with `git apply` in a clean checkout
 of the base. It adds the optional SFTM command, which asks for the two source
@@ -19,7 +19,7 @@ keeps the stock wire flags. SFTQ / viewer loss resets the request.
 The diagnostic module version is `0.7.23-dock-source1`.
 
 Build with the upstream `tier4/applet-mitm/build.sh` and a compatible SDK.
-Versions used for the native development build:
+Versions used for the tested native build:
 
 - Atmosphère 1.12.2, commit 4e3f37038d9e82dde7054897213ab32b2ecf651f;
 - libnx b156b4774fb2df7b93402169509266da7547fc4c;
@@ -45,7 +45,7 @@ Switch `0100000000000C20/exefs.nsp` before testing a new module. Preserve the
 manager, donor and configuration. Runtime menu/game audio and compatibility
 still require console validation; a successful build alone does not prove them.
 
-## Experimental player-selection audio (source2)
+## Player-selection audio
 
 Apply `0002-player-select-menu-audio.patch` after patch 0001. During an
 explicit UI capture session, and only for a viewer that negotiated SFTM,

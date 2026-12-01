@@ -1,6 +1,6 @@
 # Optional source metadata for menu-only audio buffering
 
-Status: development, not yet console-validated.
+Status: console-validated for sysdvr-lite 2.0.0 (HOME, player selection and Persona game transitions).
 
 Stock SFTR v2 contains no unambiguous active-source field. Packet size, frame
 rate, picture size and idle status must not be used to enable a menu playback
