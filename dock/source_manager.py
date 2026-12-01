@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Select one systemd-owned display client. Never opens USB, DRM or ALSA."""
 import argparse
+import fcntl
+import errno
+import os
+import struct
 import logging
 from pathlib import Path
 import signal
@@ -160,6 +164,53 @@ def run(root, systemd, stop, hotplug=None):
         systemd.call("stop", *UNITS.values())
 
 
+class DisplayLifetime:
+    """Keep DRM open across workers without owning master or scanout resources."""
+    def __init__(self):
+        self.fd = None
+        try:
+            self.fd = os.open("/dev/dri/card0", os.O_RDWR | os.O_CLOEXEC)
+            try:
+                fcntl.ioctl(self.fd, 0x641F, 0)  # DRM_IOCTL_DROP_MASTER
+            except OSError as error:
+                if error.errno != errno.EINVAL:  # already not master
+                    raise
+            logging.info("display lifetime held without DRM master")
+        except OSError as error:
+            logging.warning("display lifetime unavailable: %s", error)
+            self.close()
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+class ConsoleGuard:
+    """Keep fbcon out of DRM worker handoffs; restore its original mode on exit."""
+    def __init__(self):
+        self.fd = None
+        try:
+            self.fd = os.open("/dev/tty1", os.O_RDWR | os.O_NOCTTY)
+            mode = bytearray(4)
+            fcntl.ioctl(self.fd, 0x4B3B, mode)  # KDGETMODE
+            self.mode = struct.unpack("i", mode)[0]
+            fcntl.ioctl(self.fd, 0x4B3A, 1)  # KDSETMODE / KD_GRAPHICS
+        except OSError as error:
+            logging.warning("console handoff guard unavailable: %s", error)
+            if self.fd is not None:
+                os.close(self.fd)
+                self.fd = None
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                fcntl.ioctl(self.fd, 0x4B3A, self.mode)
+            finally:
+                os.close(self.fd)
+                self.fd = None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sysfs-root", type=Path, default=Path("/sys"))
@@ -169,10 +220,20 @@ def main():
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: stop.set())
     hotplug = Hotplug()
+    console = ConsoleGuard()
+    if console.fd is not None:
+        try:
+            subprocess.run(["/opt/sysdvr-dock-2.0.0/bin/dock-waiting", "--console-background"],
+                           timeout=5, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            logging.warning("console background unavailable: %s", error)
+    display_lifetime = DisplayLifetime()
     try:
         run(args.sysfs_root, Systemd(), stop, hotplug)
     finally:
         hotplug.close()
+        display_lifetime.close()
+        console.close()
 
 
 if __name__ == "__main__":

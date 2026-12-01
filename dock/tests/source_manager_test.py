@@ -95,5 +95,42 @@ class Sources(unittest.TestCase):
         self.assertEqual(workers.stopped, ("stop", *manager.UNITS.values()))
 
 
+class ConsoleHandoff(unittest.TestCase):
+    def test_restore_original_mode_and_close_once(self):
+        def ioctl(fd, request, argument):
+            if request == 0x4B3B:
+                argument[:] = manager.struct.pack("i", 0)
+        with patch.object(manager.os, "open", return_value=42), \
+             patch.object(manager.os, "close") as close, \
+             patch.object(manager.fcntl, "ioctl", side_effect=ioctl) as calls:
+            guard = manager.ConsoleGuard()
+            guard.close()
+            guard.close()
+            self.assertEqual(calls.call_args_list[-2].args, (42, 0x4B3A, 1))
+            self.assertEqual(calls.call_args_list[-1].args, (42, 0x4B3A, 0))
+            close.assert_called_once_with(42)
+
+
+class DisplayHandoff(unittest.TestCase):
+    def test_keeper_drops_master_and_closes_once(self):
+        with patch.object(manager.os, "open", return_value=43), \
+             patch.object(manager.os, "close") as close, \
+             patch.object(manager.fcntl, "ioctl") as ioctl:
+            keeper = manager.DisplayLifetime()
+            ioctl.assert_called_once_with(43, 0x641F, 0)
+            close.assert_not_called()
+            keeper.close()
+            keeper.close()
+            close.assert_called_once_with(43)
+
+    def test_keeper_closes_on_drop_failure(self):
+        with patch.object(manager.os, "open", return_value=43), \
+             patch.object(manager.os, "close") as close, \
+             patch.object(manager.fcntl, "ioctl", side_effect=OSError(manager.errno.EIO, "failed")):
+            keeper = manager.DisplayLifetime()
+            self.assertIsNone(keeper.fd)
+            close.assert_called_once_with(43)
+
+
 if __name__ == "__main__":
     unittest.main()

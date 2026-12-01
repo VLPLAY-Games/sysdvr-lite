@@ -11,6 +11,14 @@
 using namespace sft::dock;
 namespace arm=ams::mitm::applet::armfile;
 int main() {
+    for(unsigned game_fps:{30u,60u}) {
+        assert(CaptureFps(game_fps,true)==60);
+        assert(CaptureFps(game_fps,false)==game_fps);
+        assert(CaptureFps(game_fps,true)==60);
+        assert(CaptureFps(game_fps,false)==game_fps);
+    }
+    assert(CaptureFps(0,false)==30);
+
     for(unsigned fps:{30u,60u}) {
         CapturePacer pace(fps);
         std::uint64_t now=0;

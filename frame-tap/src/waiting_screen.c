@@ -1,5 +1,6 @@
 #include "waiting_screen.h"
 #include "font.h"
+#include "font_smooth.h"
 #include "ui_language.h"
 #include <stdio.h>
 #include <string.h>
@@ -22,21 +23,29 @@ static uint32_t cp(const char **p)
     else if(c>=0xC0){c=(c&31)<<6|(s[0]&63);s++;}
     *p=(const char *)s;return c;
 }
-static void text(uint8_t *p,int W,int H,unsigned stride,int x,int y,const char *s,uint32_t color,int scale)
+static void text(uint8_t *p,int W,int H,unsigned stride,int x,int y,const char *s,uint32_t color,double scale)
 {
     while(*s){
-        const uint16_t *g=font_glyph(cp(&s));
-        for(int row=0;row<FONT_CELL_H;row++)for(int col=0;col<FONT_CELL_W;col++)
-            if(g[row]&(1u<<(15-col)))rect(p,W,H,stride,x+col*scale,y+row*scale,scale,scale,color);
-        x+=FONT_CELL_W*scale;
+        int gw,gh;
+        const unsigned char *g=smooth_glyph(cp(&s),(int)(scale*2+0.5),&gw,&gh);
+        for(int row=0;row<gh;row++)for(int col=0;col<gw;col++) {
+            unsigned alpha=g[row*gw+col];
+            if(!alpha)continue;
+            int px=x+col,py=y+row;
+            if(px<0 || px>=W || py<0 || py>=H)continue;
+                uint32_t *dst=(uint32_t *)(p+(size_t)py*stride)+px;
+                uint32_t blended=0;
+                for(int shift=0;shift<24;shift+=8)
+                    blended|=((((color>>shift)&255)*alpha+((*dst>>shift)&255)*(255-alpha)+127)/255)<<shift;
+                *dst=blended;
+        }
+        x+=gw;
     }
 }
 static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
                          int gpu,int game_missing,hdmi_warning warning,const char *version)
 {
-    int sc=W>=1920 && H>=1080 ? 2 : 1;
-    /* A single language panel; the framebuffer remains static between state changes. */
-    if(H<1400) sc=1;
+    double sc=W>=1920 && H>=1080 ? 1.5 : 1.0;
     int width=1120*sc, height=316*sc;
     int left=(W-width)/2, top=(H-height)/2;
     if (left < 16) left = 16;
@@ -90,20 +99,5 @@ static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder
 void waiting_screen_draw(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
                          int gpu,int game_missing,hdmi_warning warning,const char *version)
 {
-    /* Keep the 720p layout's apparent size on 1080p scanout. Scale the whole
-     * static panel once per state change, not each video frame. */
-    if(W>=1600 && H>=900) {
-        const int vw=1280,vh=720;
-        uint8_t *base=malloc((size_t)vw*vh*4);
-        if(base) {
-            draw_base(base,vw,vh,(unsigned)vw*4,decoder,audio,gpu,game_missing,warning,version);
-            for(int y=0;y<H;y++) {
-                uint32_t *out=(uint32_t *)(p+(size_t)y*stride);
-                const uint32_t *in=(const uint32_t *)(base+(size_t)(y*vh/H)*vw*4);
-                for(int x=0;x<W;x++)out[x]=in[x*vw/W];
-            }
-            free(base);return;
-        }
-    }
     draw_base(p,W,H,stride,decoder,audio,gpu,game_missing,warning,version);
 }

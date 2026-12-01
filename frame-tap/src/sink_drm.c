@@ -248,8 +248,31 @@ static int pick_display(drm *d, int vw, int vh, int quiet)
 /* Changing the video mode needs the DRM master. Without it the stream keeps playing (sound!) and no picture ever appears,
  * silently: this happened when a second client had the display. Ask for it again; when it cannot be had, say so and end
  * (SIGTERM), so that systemd starts the client again. */
+static int same_mode(const drmModeModeInfo *a,const drmModeModeInfo *b)
+{
+    return a->clock==b->clock && a->hdisplay==b->hdisplay &&
+           a->hsync_start==b->hsync_start && a->hsync_end==b->hsync_end &&
+           a->htotal==b->htotal && a->hskew==b->hskew &&
+           a->vdisplay==b->vdisplay && a->vsync_start==b->vsync_start &&
+           a->vsync_end==b->vsync_end && a->vtotal==b->vtotal &&
+           a->vscan==b->vscan && a->flags==b->flags;
+}
+
 static int set_mode(drm *d, dbuf *b)
 {
+    /* Adopt the running HDMI timing with a vblank flip. A full modeset is
+     * needed only after a real mode/connector change, never just a new owner. */
+    if(getenv("SYSDVR_DOCK_HANDOFF")) {
+        drmModeCrtc *current=drmModeGetCrtc(d->fd,d->crtc);
+        int compatible=current && current->mode_valid && current->buffer_id &&
+                       current->x==0 && current->y==0 && same_mode(&current->mode,&d->mode);
+        drmModeFreeCrtc(current);
+        if(compatible && !drmModePageFlip(d->fd,d->crtc,b->fb,DRM_MODE_PAGE_FLIP_EVENT,d)) {
+            d->flip_pending=1;d->inflight_recv=0;
+            fprintf(stderr,"drm: adopted scanout with vblank flip\n");
+            return 0;
+        }
+    }
     int r = drmModeSetCrtc(d->fd, d->crtc, b->fb, 0, 0, &d->conn, 1, &d->mode);
     if (r == 0) return 0;
     int master = drmIsMaster(d->fd);
@@ -515,7 +538,7 @@ static void idle(sink *s)
     if (!d->idle) {
         if (!d->first) {                      /* something was shown, so the mode was changed */
             wait_flip(d);
-            if (d->saved && d->saved->buffer_id)
+            if (d->saved && d->saved->buffer_id && !getenv("SYSDVR_DOCK_HANDOFF"))
                 drmModeSetCrtc(d->fd, d->saved->crtc_id, d->saved->buffer_id, d->saved->x, d->saved->y, &d->conn, 1, &d->saved->mode);
         }
         drmDropMaster(d->fd);                 /* otherwise the kernel console cannot draw */
@@ -726,13 +749,21 @@ static void cls(sink *s)
 {
     drm *d = s->priv;
     if (!d->idle) wait_flip(d);
-    if (d->saved && !d->idle && !d->first) {
+    if (d->saved && !d->idle && !d->first && !getenv("SYSDVR_DOCK_HANDOFF")) {
         drmModeSetCrtc(d->fd, d->saved->crtc_id, d->saved->buffer_id, d->saved->x, d->saved->y, &d->conn, 1, &d->saved->mode);
     }
     if (d->saved) drmModeFreeCrtc(d->saved);
     for (int i = 0; i < 2; i++) {
         if (d->buf[i].map) munmap(d->buf[i].map, d->buf[i].size);
-        if (d->buf[i].fb) drmModeRmFB(d->fd, d->buf[i].fb);
+        if (d->buf[i].fb) {
+            /* RMFB disables a plane that is still scanning this framebuffer.
+             * CLOSEFB retains it until the next client replaces it at vblank. */
+            if(getenv("SYSDVR_DOCK_HANDOFF") && !drmModeCloseFB(d->fd,d->buf[i].fb)) {
+                fprintf(stderr,"drm: released framebuffer %u without disabling scanout\n",d->buf[i].fb);
+            } else {
+                drmModeRmFB(d->fd,d->buf[i].fb);
+            }
+        }
     }
     close(d->fd);
     free(d);

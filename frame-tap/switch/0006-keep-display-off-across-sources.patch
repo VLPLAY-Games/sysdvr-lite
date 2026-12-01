@@ -1,0 +1,34 @@
+--- a/tier4/applet-mitm/source/applet_mitm_main.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_main.cpp
+@@ -426,16 +426,12 @@
+          * stream switched off. Only this thread touches it. */
+         void ScreenFollowStream() {
+             static bool dark = false, tried = false, lbl_ok = false;
+-            /* and the game is drawing: HOME with detach_on_home = 0 keeps the
+-             * session, but the screen should come back for the HOME menu.
+-             * v0.7.17: 2.5 s without a frame, not 1 - since v0.7.16 a session
+-             * outlives a game's short pauses, and Final Fantasy Resonance's
+-             * battle transitions (just over 1 s) flashed the screen on and off
+-             * (#20) */
+-            const u64 qt = mitm::applet::g_queue_tick.load(std::memory_order_relaxed);
+-            const bool drawing = qt != 0 && armTicksToNs(armGetSystemTick() - qt) < UINT64_C(2500000000);
+-            const bool want = g_screen_off.load(std::memory_order_relaxed) && drawing &&
+-                              mitm::applet::g_streaming_now.load(std::memory_order_relaxed);
++            /* Keep backlight policy across capture sessions (game / HOME).
++             * USB disconnection or disabling streaming restores it immediately. */
++            const bool want = g_screen_off.load(std::memory_order_relaxed) &&
++                              mitm::applet::g_stream_enabled.load(std::memory_order_relaxed) &&
++                              mitm::applet::UsbReady() &&
++                              (dark || mitm::applet::g_streaming_now.load(std::memory_order_relaxed));
+             if (want == dark) { return; }
+             if (!tried) {
+                 tried = true;
+@@ -446,7 +442,7 @@
+             }
+             if (!lbl_ok) { return; }
+             const Result r = want ? lblSwitchBacklightOff(0) : lblSwitchBacklightOn(0);
+-            dark = want;
++            if (R_SUCCEEDED(r)) { dark = want; }
+             mitm::applet::LogLine("screen: %s (rc=0x%x)", want ? "off while streaming" : "on", r.GetValue());
+         }
+ 

@@ -70,6 +70,7 @@ static void *video_thread(void *ctx) {
     if(!s->screen || !s->dec || !s->screen->video_ready(s->screen)) { atomic_store(&s->failed,1); atomic_store(&s->stop,1); }
     if(s->dec){s->dec->cb=decoded;s->dec->cb_ctx=s;}
     pthread_mutex_lock(&s->lock); s->initialized=1; pthread_cond_broadcast(&s->changed); pthread_mutex_unlock(&s->lock);
+    double startup=now();
     int ready=0,have_last=0,waiting=0; uint32_t last_sequence=0; unsigned w=0,h=0;
     double stats_start=0;unsigned stats_decoded=0,stats_shown=0;
     while(!atomic_load(&s->stop)) {
@@ -81,7 +82,7 @@ static void *video_thread(void *ctx) {
             if(!s->count && !atomic_load(&s->stop)) {
                 pthread_mutex_unlock(&s->lock);
                 double last=atomic_load(&s->last_video_arrival);
-                if(!last || now()-last>1.5) {
+                if(last ? now()-last>1.5 : now()-startup>3.0) {
                     unsigned reason=atomic_load(&s->status_reason);
                     status_led_waiting();
                     s->screen->waiting(s->screen,"v4l2","plughw:CARD=HDMI,DEV=0",reason==10?2:3);

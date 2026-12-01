@@ -6,7 +6,7 @@ Upstream GPL-2.0 LICENSE and NOTICE apply. This is a development patch,
 not a published Switch release. Patch 0001 alone adds only source metadata.
 
 Current combined development build: **0.7.23-dock-usb-profile1**. Apply
-0001 through 0005 in order. Patch 0005 adds the three capture profiles,
+0001 through 0007 in order. Patch 0005 adds the three capture profiles,
 USB-only module/app/overlay and removes online extras/updating. See
 `USB-ONLY-PROFILES.md` for behavior, migration and build/test details.
 The individual source1/source2/source3/source4 descriptions below record
@@ -85,3 +85,7 @@ upstream fallback behavior. No audio pipeline or clock changes.
 Runtime evidence for source3 on firmware22.5.0: Persona PID143 reports
 InFocus1 → Background3 on HOME → InFocus1 on return. Source4 still needs
 real transition, recovery, other-game and compatibility validation.
+
+Patch `0006-keep-display-off-across-sources.patch` retains backlight-off across game/HOME capture handoffs while USB remains configured and streaming is enabled; unplugging USB restores the backlight. Failed backlight calls are retried.
+
+Patch `0007-home-menu-60fps.patch` gives UI capture sessions a 60 FPS cap. Game sessions retain the selected profile; no clock changes. Native HOME remains 720p.
