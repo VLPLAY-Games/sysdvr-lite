@@ -33,36 +33,14 @@ jobs:
           git clone --depth 1 --branch v0.7.23 --filter=blob:none --sparse https://github.com/TomasUribe/switch-frame-tap.git /tmp/upstream-sft
           git -C /tmp/upstream-sft sparse-checkout set tier4/applet-mitm manager overlay common
           test "$(git -C /tmp/upstream-sft rev-parse HEAD)" = a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0001-explicit-source-metadata.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0001-explicit-source-metadata.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0002-player-select-menu-audio.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0002-player-select-menu-audio.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0003-observe-game-focus.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0003-observe-game-focus.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0004-switch-ui-on-explicit-background.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0004-switch-ui-on-explicit-background.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0005-usb-only-stream-profiles.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0005-usb-only-stream-profiles.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0006-keep-display-off-across-sources.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0006-keep-display-off-across-sources.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0007-home-menu-60fps.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0007-home-menu-60fps.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0008-fix-applet-audio-and-capture.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0008-fix-applet-audio-and-capture.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0009-retry-focus-observer-after-startup.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0009-retry-focus-observer-after-startup.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0010-capture-library-applet-focus.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0010-capture-library-applet-focus.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0011-reject-overlapping-buffer-candidates.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0011-reject-overlapping-buffer-candidates.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0012-select-album-audio-in-shared-ui.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0012-select-album-audio-in-shared-ui.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0013-backport-audio-recorder-priority.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0013-backport-audio-recorder-priority.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0014-stream-volume.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0014-stream-volume.patch"
-          git -C /tmp/upstream-sft apply --check "$GITHUB_WORKSPACE/frame-tap/switch/0015-align-multichannel-audio-reads.patch"
-          git -C /tmp/upstream-sft apply "$GITHUB_WORKSPACE/frame-tap/switch/0015-align-multichannel-audio-reads.patch"
+          for patch in "$GITHUB_WORKSPACE"/frame-tap/switch/*.patch; do
+            git -C /tmp/upstream-sft apply --check "$patch"
+            git -C /tmp/upstream-sft apply "$patch"
+          done
+          for test in audio_mix center_audio audio_descriptor; do
+            c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source "frame-tap/switch/tests/${test}_test.cpp" -o "/tmp/sft-${test}-test"
+            "/tmp/sft-${test}-test"
+          done
           c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/audout_test.cpp -o /tmp/sft-audout-test
           /tmp/sft-audout-test
           c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/volume_test.cpp -o /tmp/sft-volume-test

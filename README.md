@@ -107,7 +107,7 @@ The Switch must also have SysDVR enabled for this rollback to stream. Existing r
 
 On the test board, Frame Tap 720p30 / 1080p30 measured about **15.1 / 18.1 ms** from complete video packet arrival on the dock to KMS vblank, with about **5.1 / 6.7% of one CPU core** used. These are individual minute-long runs, **not Switch-to-display or input-to-photon latency guarantees**. HDMI output was 1080p60; the saved SysDVR 1.3.1 baseline used 720p60, so its 18.3 ms result is not a controlled direct comparison.
 
-USB replug, HDMI replug, watchdog recovery, boot startup, HOME60 → game1080p30 → HOME60, screen-off behavior and waiting-screen handoffs were tested on hardware. A fresh physical SysDVR auto-selection test in the combined manager remains deferred; its runtime code and original tests are unchanged. Fast host-client restarts may require automatic retries before the Frame Tap stream resynchronizes. Witcher 3 audio and compatibility with every title/system applet are not guaranteed.
+USB replug, HDMI replug, watchdog recovery, boot startup, HOME60 → game1080p30 → HOME60, screen-off behavior and waiting-screen handoffs were tested on hardware. A fresh physical SysDVR auto-selection test in the combined manager remains deferred; its runtime code and original tests are unchanged. Fast host-client restarts may require automatic retries before the Frame Tap stream resynchronizes. Witcher 3 pre-menu audio, loading narration and gameplay audio were validated with AM DVR patches disabled. Persona recording-blocked sections and compatibility with every title/system applet still need validation.
 
 [Architecture and services](dock/README.md) · [Frame Tap receiver](frame-tap/README.md) · [Legacy SysDVR reference](docs/legacy/README-1.3.1.md)
 

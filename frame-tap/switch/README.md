@@ -6,7 +6,7 @@ Upstream GPL-2.0 LICENSE and NOTICE apply. These are the sysdvr-lite 2.0.0 conso
 based on upstream v0.7.23; they are not an upstream Frame Tap release. Patch 0001 alone adds only source metadata.
 
 Base console build: **0.7.23-dock-usb-profile1**. Apply
-0001 through 0015 in order. Patch 0005 adds the three capture profiles,
+0001 through 0019 in order. Patch 0005 adds the three capture profiles,
 USB-only module/app/overlay and removes online extras/updating. See
 `USB-ONLY-PROFILES.md` for behavior, migration and build/test details.
 The individual source1/source2/source3/source4 descriptions below record
@@ -164,4 +164,37 @@ unsupported streams continue forwarding to the system untouched. Mono
 duplication and first-two-channel extraction remain as before; this is not
 a surround downmix or a fix for arbitration between concurrent audio outputs.
 A synthetic multichannel boundary regression test passes for channels 1–8.
-Console validation of the audio result is pending.
+Witcher main-menu and gameplay audio were confirmed clean; the additional
+loading fixes below were validated without AM DVR patches.
+
+
+### Concurrent output mixing and loading audio (patches 0016–0018)
+
+Concurrent `audout` objects now add signed 16-bit samples on a shared sample
+clock in the existing 64 KiB ring instead of concatenating their durations.
+The consumer shares the existing producer lock so it cannot copy partially
+mixed samples. Source changes and idle epochs reset the cursors; already
+exported samples are not replayed. There is no extra PCM queue, prefill,
+resampling or fixed wait. Channel index 2 of six-channel output, identified
+as Witcher loading narration in an isolated recording, is folded equally
+into stereo at -3 dB with saturation. Other multichannel layouts keep the
+previous mapping; this is not a complete surround renderer.
+
+`AudioOutBuffer.next` and `data_offset` are unused fields and may contain
+uninitialized values in retail games. Read from `buffer`, while validating
+the allocation size, copy limit and end-address overflow. Treating the unused
+offset as an address adjustment caused intermittent missing/choppy audio.
+Witcher pre-menu audio, loading narration and gameplay were confirmed clean
+on firmware 22.5.0 with AM DVR patches disabled. Persona recording-blocked
+sections still need a fresh retest. Host fixtures cover mixing, clipping,
+frame boundaries and the observed descriptor allocations.
+
+### Bounded transaction logging (patch 0019)
+
+Binder command 17 previously logged every frame because an untracked command
+had count zero and always matched the first-three condition. Counters now
+cover 32 commands; untracked commands only use the normal global heartbeat.
+Detailed temporary audio counters, played/queued queries, raw diagnostic
+transport and enlarged log buffers are excluded from this patch series.
+
+Clean-module hardware measurements and test limits: [audio validation](../../docs/AUDIO-VALIDATION.md).

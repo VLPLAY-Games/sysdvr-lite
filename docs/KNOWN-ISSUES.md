@@ -27,36 +27,18 @@ are retained.
 - Keep these patches disabled. The exact failing AM operation, including
   whether video-buffer reservation causes the crash, is not established.
 
-## Game audio in recording-restricted sections without AM patches
+## Game audio without AM DVR patches
 
-- **Status:** open; reported on 2026-12-01.
-- **Symptom:** after disabling `atmosphere/exefs_patches/am` and rebooting,
-  The Witcher 3 loads successfully, but audio is absent or severely intermittent.
-- **Context:** the owner confirmed disabling these AM patches resolves the
-  loading crash discussed above. Earlier successful audio checks used the AM
-  patches and do not establish correct audio capture without them.
-- **Cause:** under investigation. Keep the AM patches disabled; restoring
-  them would reintroduce the observed loading crash.
-
-Owner follow-up: Persona 5 Royal is affected too. Audio is normal in sections
-where system video recording is allowed, but severely intermittent in sections
-where it is blocked. This correlation was observed by the owner; the exact
-capture limitation still requires investigation. Frame Tap uses system audio
-recording services; it does not receive audio from the SysDVR sysmodule itself.
-
-A targeted scheduling fix from upstream v0.7.24-beta2 is available in patch
-0013: the audio readers run above filesystem workers without increasing
-audio buffers. It is installed for testing on 2026-12-02; console validation
-in recording-restricted scenes is pending. It does not remove AM restrictions.
-
-The build8 listening test did not resolve the issue. Its Switch log shows
-a direct audout fallback with 48 kHz/s16/six channels and later stereo outputs;
-the final recorder receives approximately 1876 KiB per ten seconds. Patch
-0015 fixes a confirmed frame-alignment error in direct multichannel reads,
-and the owner subsequently confirmed clean Witcher main-menu and gameplay
-sound. Audio still breaks up while loading; Persona needs a fresh retest.
-The dock showed frequent timeline resets before playback stabilized, then
-three 100–111 ms arrival gaps and approximately 57 seconds without new resets.
-These are packet-arrival gaps, not end-to-end audio latency. The owner reports
-full CPU load during loading, but CPU starvation and concurrent audio-output
-selection have not yet been isolated.
+- **Witcher 3 status:** fixed in the owner's loading/menu/gameplay retest on
+  2026-12-02, with AM DVR patches disabled.
+- Whole-frame reads preserve six-channel alignment. Concurrent direct audio
+  outputs are mixed instead of concatenated; the observed narration channel
+  is included in stereo. Unused descriptor fields no longer reject valid PCM.
+- The previous intermittent narration depended on uninitialized `data_offset`
+  values: in one recorded run all narrator buffers were rejected. Correcting
+  this also removed the audible loading glitches in the owner's retest.
+- **Still to validate:** Persona 5 Royal sections where recording is blocked,
+  other titles and longer sessions. The Witcher result does not establish
+  compatibility with every recording restriction or audio layout.
+- Keep AM DVR patches disabled; the loading crash described above is separate.
+  Frame Tap captures audio itself, not from the SysDVR sysmodule.

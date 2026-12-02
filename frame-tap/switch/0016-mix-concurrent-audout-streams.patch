@@ -1,0 +1,220 @@
+--- a/tier4/applet-mitm/source/applet_mitm_audio.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.cpp
+@@ -1,5 +1,6 @@
+ #include "applet_mitm_audio.hpp"
+ #include "dock_volume.hpp"
++#include "dock_audio_mix.hpp"
+ #include "applet_mitm_sm.hpp"
+ #include "applet_mitm_log.hpp"
+ #include "applet_mitm_service.hpp"
+@@ -48,6 +49,17 @@
+         constinit std::atomic<u64> g_rec_sound_ns{0};     /* v0.7.17: the recorder's last non-silent buffer */
+         constinit std::atomic<u64> g_audout_ns{0};        /* v0.7.17: audout PCM last went into the ring */
+         constinit std::atomic<bool> g_home_running{false}; /* v0.7.22: the HOME menu's recorder has the ring */
++
++        // The consumer also takes this lock: concurrent sources can add to
++        // already queued PCM, so copying it must be mutually exclusive.
++        struct RingLock {
++            RingLock(){while(g_push_lock.test_and_set(std::memory_order_acquire))os::SleepThread(TimeSpan::FromMicroSeconds(50));}
++            ~RingLock(){g_push_lock.clear(std::memory_order_release);}
++        };
++        u64 g_mix_anchor_ns=0;
++        size_t g_mix_anchor_pos=0;
++        u64 g_mix_generation=1;
++        bool g_last_was_audout=false; // all four fields under RingLock
+ 
+         void Push(const u8 *p, size_t n) {
+             while (g_push_lock.test_and_set(std::memory_order_acquire)) { os::SleepThread(TimeSpan::FromMicroSeconds(50)); }
+@@ -69,6 +81,18 @@
+                 i += k;
+             }
+             g_head.store(head + n, std::memory_order_release);
++            g_last_was_audout=false;
++        }
++
++        void MixPush(const u8 *pcm,size_t bytes,size_t &cursor) {
++            RingLock lock;
++            g_ring_users.fetch_add(1);
++            ON_SCOPE_EXIT{g_ring_users.fetch_sub(1);};
++            u8 *ring=g_ring.load();
++            if(!ring)return;
++            size_t head=g_head.load(std::memory_order_relaxed);
++            sft::mix::Mix(ring,RingSize,g_tail.load(std::memory_order_relaxed),head,cursor,pcm,bytes);
++            g_head.store(head,std::memory_order_release);
+         }
+ 
+         ::Result Transfer(::Service *srv, u32 *size) {
+@@ -537,6 +561,7 @@
+     }
+ 
+     size_t AudioTake(u8 *dst, size_t max) {
++        RingLock lock;
+         u8 *const ring = g_ring.load();
+         if (ring == nullptr) { return 0; }
+         const size_t head = g_head.load(std::memory_order_acquire);
+@@ -565,27 +590,46 @@
+         return true;
+     }
+ 
+-    void AudioOutFeed(const u8 *pcm, size_t n, u32 channels) {
++    void AudioOutBegin(size_t &cursor,u64 &generation,size_t packet_bytes) {
++        RingLock lock;
++        const u64 now=armTicksToNs(armGetSystemTick());
++        const size_t tail=g_tail.load(std::memory_order_relaxed);
++        if(!g_last_was_audout || !g_mix_anchor_ns) {
++            ++g_mix_generation;g_last_was_audout=true;
++            g_mix_anchor_ns=now;g_mix_anchor_pos=tail;
++        }
++        size_t clock=g_mix_anchor_pos+sft::mix::ClockBytes(now-g_mix_anchor_ns);
++        // Reset a long idle epoch instead of queueing its entire silent gap.
++        if(clock>tail && clock-tail>=RingSize-4){
++            ++g_mix_generation;g_mix_anchor_ns=now;g_mix_anchor_pos=tail;clock=tail;
++        }
++        cursor=sft::mix::Begin(cursor,generation!=g_mix_generation,clock,packet_bytes);
++        generation=g_mix_generation;
++    }
++
++    void AudioOutFeed(const u8 *pcm, size_t n, u32 channels,size_t &cursor) {
+         static bool said = false;
+         if (!said) { said = true; LogLine("audio: the game's own audout sound goes into the stream (%u channel(s)) - grc:d and the recorder have none", channels); }
+         g_audout_ns.store(armTicksToNs(armGetSystemTick()), std::memory_order_relaxed);
+-        if (channels == 2) { Push(pcm, n & ~static_cast<size_t>(3)); return; }
++        if (channels == 2) { MixPush(pcm, n & ~static_cast<size_t>(3),cursor); return; }
+         if (channels == 0 || channels > 8) { return; }
+-        /* to 16-bit stereo: mono doubled, more channels the first two */
++        /* Mono duplicated, multichannel first pair until the following fold patch. */
+         alignas(8) u8 st[1024];
+         const size_t frame = static_cast<size_t>(channels) * 2;
+         size_t o = 0;
+         for (size_t i = 0; i + frame <= n; i += frame) {
+             const u8 *f = pcm + i;
+-            if (channels == 1) { std::memcpy(st + o, f, 2); std::memcpy(st + o + 2, f, 2); }
+-            else { std::memcpy(st + o, f, 4); }
++            if(channels==1){std::memcpy(st+o,f,2);std::memcpy(st+o+2,f,2);}
++            else{std::memcpy(st+o,f,4);}
+             o += 4;
+-            if (o == sizeof(st)) { Push(st, o); o = 0; }
+-        }
+-        if (o != 0) { Push(st, o); }
++            if (o == sizeof(st)) { MixPush(st,o,cursor); o = 0; }
++        }
++        if (o != 0) { MixPush(st,o,cursor); }
+     }
+ 
+     void AudioFlush() {
++        RingLock lock;
++        ++g_mix_generation;g_mix_anchor_ns=0;
+         g_tail.store(g_head.load(std::memory_order_acquire), std::memory_order_release);
+     }
+ 
+--- a/tier4/applet-mitm/source/applet_mitm_audio.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.hpp
+@@ -41,6 +41,7 @@
+      * while a stream runs and neither grc:d nor the final output recorder
+      * has had sound for a while; 48 kHz s16, `channels` interleaved */
+     bool AudioOutWanted();
+-    void AudioOutFeed(const u8 *pcm, size_t n, u32 channels);
++    void AudioOutBegin(size_t &cursor, u64 &generation, size_t packet_bytes);
++    void AudioOutFeed(const u8 *pcm, size_t n, u32 channels, size_t &cursor);
+ 
+ }
+--- a/tier4/applet-mitm/source/applet_mitm_audout.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audout.cpp
+@@ -128,6 +128,7 @@
+         std::scoped_lock lk(g_app_dbg_lock);
+         const u32 dbg = g_app_dbg.load(std::memory_order_acquire);
+         if (dbg == 0 || g_app_dbg_pid.load(std::memory_order_relaxed) != m_client_info.process_id.value) { return; }
++        AudioOutBegin(m_audio_cursor,m_audio_generation,static_cast<size_t>(b.data_size/(m_channels*2)*4));
+         const u64 src = b.buffer + b.data_offset;
+         /* Each conversion starts at channel 0. A 4096-byte read splits a
+          * six-channel s16 frame (12 bytes), rotating channels in the next
+@@ -136,7 +137,7 @@
+             const size_t n = sft::audout::ReadBytes(static_cast<size_t>(b.data_size-off),sizeof(g_audout_scratch),m_channels);
+             if (n == 0) { break; }
+             if (!DbgRead(static_cast<svc::Handle>(dbg), g_audout_scratch, src + off, n)) { return; }
+-            AudioOutFeed(g_audout_scratch, n, m_channels);
++            AudioOutFeed(g_audout_scratch, n, m_channels,m_audio_cursor);
+             off += n;
+         }
+     }
+--- a/tier4/applet-mitm/source/applet_mitm_audout.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_audout.hpp
+@@ -57,6 +57,8 @@
+         private:
+             u32 m_channels = 2;
+             bool m_supported = false;
++            size_t m_audio_cursor=0;
++            u64 m_audio_generation=0;
+         public:
+             AudOutObjMitm(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c, u32 channels, bool supported) : MitmServiceImplBase(std::forward<std::shared_ptr<::Service>>(s), c), m_channels(channels), m_supported(supported) { /* ... */ }
+             static bool ShouldMitm(const sm::MitmProcessInfo &) { return true; }
+--- /dev/null
++++ b/tier4/applet-mitm/source/dock_audio_mix.hpp
+@@ -0,0 +1,67 @@
++#pragma once
++#include <cstddef>
++#include <cstdint>
++
++namespace sft::mix {
++struct Result { std::size_t accepted=0, overlap=0, extended=0, gap=0, late=0, full=0; };
++inline std::int32_t Read(const std::uint8_t *p) {
++    unsigned v=unsigned(p[0]) | (unsigned(p[1])<<8);
++    return v>=32768 ? std::int32_t(v)-65536 : std::int32_t(v);
++}
++inline void Write(std::uint8_t *p, std::int32_t v) {
++    if(v>32767)v=32767;
++    if(v< -32768)v=-32768;
++    const auto u=static_cast<std::uint16_t>(v);
++    p[0]=static_cast<std::uint8_t>(u);p[1]=static_cast<std::uint8_t>(u>>8);
++}
++// All positions are absolute stereo byte offsets, aligned to four bytes.
++// Borrow the existing ring: no extra PCM storage and no waiting for peers.
++inline Result Mix(std::uint8_t *ring, std::size_t capacity, std::size_t tail,
++                  std::size_t &head, std::size_t &cursor,
++                  const std::uint8_t *pcm, std::size_t bytes) {
++    Result out;
++    bytes-=bytes%4;
++    if(!ring || capacity<8 || capacity%4 || tail>head || head-tail>capacity-4)return out;
++    std::size_t i=0;
++    if(cursor<tail) {
++        out.late=(tail-cursor)<bytes ? tail-cursor : bytes;
++        cursor+=out.late;i+=out.late;
++    }
++    // A scheduling gap is silence on the existing timeline, not another
++    // concatenated packet. Bound it by the existing ring capacity.
++    if(cursor>head) {
++        if(cursor-tail>=capacity-4){out.full=bytes-i;cursor+=bytes-i;return out;}
++        for(;head<cursor;head+=4) {
++            const auto at=head%capacity;
++            ring[at]=ring[at+1]=ring[at+2]=ring[at+3]=0;
++            out.gap+=4;
++        }
++    }
++    for(;i<bytes;i+=4,cursor+=4) {
++        if(cursor-tail>=capacity-4){out.full+=bytes-i;cursor+=bytes-i;break;}
++        const std::size_t at=cursor%capacity;
++        const bool overlap=cursor<head;
++        for(unsigned c=0;c<4;c+=2) {
++            const auto value=Read(pcm+i+c);
++            if(overlap)Write(ring+at+c,Read(ring+at+c)+value);
++            else {ring[at+c]=pcm[i+c];ring[at+c+1]=pcm[i+c+1];}
++        }
++        out.accepted+=4;
++        if(overlap)out.overlap+=4;
++        else {head=cursor+4;out.extended+=4;}
++    }
++    return out;
++}
++// Source positions follow sample counts between buffers. Reanchor to the
++// common monotonic timeline after a discontinuity; never to the USB drain
++// cursor, which may already be ahead of actual playback.
++inline std::size_t Begin(std::size_t cursor, bool fresh, std::size_t clock,
++                         std::size_t packet_bytes) {
++    const std::size_t tolerance=packet_bytes>960 ? packet_bytes : 960;
++    return fresh || (clock>cursor && clock-cursor>tolerance) ? clock : cursor;
++}
++inline std::size_t ClockBytes(std::uint64_t elapsed_ns) {
++    return static_cast<std::size_t>((elapsed_ns/1000000000*48000 +
++                (elapsed_ns%1000000000)*48000/1000000000)*4);
++}
++}
