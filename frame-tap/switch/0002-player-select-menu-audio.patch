@@ -1,0 +1,71 @@
+--- a/tier4/applet-mitm/source/applet_mitm_audio.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.cpp
+@@ -383,6 +383,22 @@
+          * but push nothing (a game behind the HOME menu is suspended), and it
+          * gives the ring back when the session ends. Volumes are only read. */
+         constexpr u64 QlaunchId = UINT64_C(0x0100000000001000);
++        constexpr u64 PlayerSelectId = UINT64_C(0x0100000000001007);
++
++        /* Dock-only experiment: playerSelect has its own applet mix. This
++         * deliberately runs only inside a UI capture session; the game's
++         * recorder, grc:d and their timing remain unchanged. Process lifetime
++         * is used here, not a claim to track arbitrary foreground applets. */
++        u64 HomeAudioPid() {
++            os::ProcessId pid{0};
++            if (g_viewer_dock_source.load(std::memory_order_relaxed) &&
++                R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{PlayerSelectId})) && pid.value != 0) {
++                return pid.value;
++            }
++            pid.value = 0;
++            if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{QlaunchId}))) { return pid.value; }
++            return 0;
++        }
+ 
+         bool HomeWanted() {
+             return g_audio_enabled.load(std::memory_order_relaxed) && g_audio_active.load(std::memory_order_relaxed) &&
+@@ -409,8 +425,8 @@
+             for (;;) {
+                 os::SleepThread(TimeSpan::FromMilliSeconds(200));
+                 if (failures >= 3 || !HomeWanted()) { continue; }
+-                os::ProcessId pid{0};
+-                if (R_FAILED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{QlaunchId})) || pid.value == 0) {
++                const os::ProcessId pid{HomeAudioPid()};
++                if (pid.value == 0) {
+                     if (++failures >= 3) { LogLine("audio: qlaunch's process id not found - no HOME menu sound this boot"); }
+                     os::SleepThread(TimeSpan::FromSeconds(5));
+                     continue;
+@@ -423,13 +439,22 @@
+                     continue;
+                 }
+                 failures = 0;
+-                LogLine("audio: the HOME menu streams - recording qlaunch's mix (aruid %llu)", static_cast<unsigned long long>(pid.value));
++                LogLine("audio: dock UI recorder aruid %llu", static_cast<unsigned long long>(pid.value));
+                 HomeVolumes(pid.value);
+                 g_home_running.store(true, std::memory_order_relaxed);
+                 u64 bytes = 0;
+                 u32 peak = 0, windows = 0, loud = 0;
+                 u64 win_t0 = armTicksToNs(armGetSystemTick());
++                u64 next_source_check = win_t0;
+                 while (HomeWanted()) {
++                    const u64 tick = armTicksToNs(armGetSystemTick());
++                    if (g_viewer_dock_source.load(std::memory_order_relaxed) && tick >= next_source_check) {
++                        next_source_check = tick + UINT64_C(100000000);
++                        if (HomeAudioPid() != pid.value) {
++                            LogLine("audio: dock UI applet changed - reopening its recorder");
++                            break;
++                        }
++                    }
+                     if (R_FAILED(eventWait(&ev, 200000000))) { continue; }
+                     const bool ok = RecRelease(&srv, HomeRec, [&](const u8 *pcm, size_t n) {
+                         const u32 p = Peak(pcm, n);
+--- a/tier4/applet-mitm/source/applet_mitm_main.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_main.cpp
+@@ -1152,7 +1152,7 @@
+         /* M76: this line used to print jpg=off before jpg was parsed, and
+          * called every build a "read-only observer". The flag dump below is
+          * the record of what this boot armed. */
+-        mitm::applet::LogLine("applet-mitm v0.7.23-dock-source1: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
++        mitm::applet::LogLine("applet-mitm v0.7.23-dock-source2: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
+                               mitm::applet::g_grc_armed ? "ARMED" : "off",
+                               ATMOSPHERE_RELEASE_VERSION_MAJOR, ATMOSPHERE_RELEASE_VERSION_MINOR, ATMOSPHERE_RELEASE_VERSION_MICRO);
+         {

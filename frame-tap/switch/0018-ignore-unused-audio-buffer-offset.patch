@@ -1,0 +1,31 @@
+--- a/tier4/applet-mitm/source/applet_mitm_audout.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audout.cpp
+@@ -123,13 +123,13 @@
+         if (!m_supported || size < sizeof(AudOutBuffer) || !AudioOutWanted()) { return; }
+         AudOutBuffer b;
+         std::memcpy(std::addressof(b), buf, sizeof(b));
+-        if (!sft::audout::ValidRange(b.buffer,b.buffer_size,b.data_offset,b.data_size)) { return; }
++        if (!sft::audout::ValidBuffer(b.buffer,b.buffer_size,b.data_size)) { return; }
+         /* read through the stream's debug handle on this very game, if it holds one */
+         std::scoped_lock lk(g_app_dbg_lock);
+         const u32 dbg = g_app_dbg.load(std::memory_order_acquire);
+         if (dbg == 0 || g_app_dbg_pid.load(std::memory_order_relaxed) != m_client_info.process_id.value) { return; }
+         AudioOutBegin(m_audio_cursor,m_audio_generation,static_cast<size_t>(b.data_size/(m_channels*2)*4));
+-        const u64 src = b.buffer + b.data_offset;
++        const u64 src = b.buffer; // next/data_offset are unused by audout
+         /* Each conversion starts at channel 0. A 4096-byte read splits a
+          * six-channel s16 frame (12 bytes), rotating channels in the next
+          * chunk. Keep every read aligned, without accumulating extra audio. */
+--- a/tier4/applet-mitm/source/dock_audout.hpp
++++ b/tier4/applet-mitm/source/dock_audout.hpp
+@@ -36,4 +36,10 @@
+            size <= capacity-offset && offset <= UINT64_MAX-address &&
+            size <= UINT64_MAX-(address+offset);
+ }
++// AudioOutBuffer next/data_offset are unused by audout, and retail games may
++// leave them uninitialized. Only the actual sample allocation is bounded.
++inline bool ValidBuffer(std::uint64_t address, std::uint64_t capacity, std::uint64_t size) {
++    return ValidRange(address,capacity,0,size);
+ }
++
++}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates sysdvr-lite on a board where install.sh has been run before:
+# Updates both sysdvr-lite 2.0.0 backends and their coordinator:
 # pulls the latest code, installs any build package that is missing (for example if you removed it),
 # rebuilds, installs the new binary and restarts the service.
 # It does not touch the CMA setting or your service options (decoder, audio device), which live in
@@ -61,9 +61,11 @@ if [ -n "$INTERFACE_LANGUAGE" ]; then
     # shellcheck source=tools/language.sh
     . "$HERE/tools/language.sh"
     sysdvr_set_language /etc/default/sysdvr-lite "$INTERFACE_LANGUAGE"
-    systemctl restart "$UNIT"
+    ACTIVE_UNIT="$UNIT"
+    if systemctl is-enabled --quiet sysdvr-dock.service; then ACTIVE_UNIT=sysdvr-dock.service; fi
+    systemctl restart "$ACTIVE_UNIT"
     sleep 2
-    systemctl is-active --quiet "$UNIT" || die "the service did not start; see journalctl -u sysdvr-lite"
+    systemctl is-active --quiet "$ACTIVE_UNIT" || die "the service did not start; see journalctl -u sysdvr-lite"
     echo "Interface language: $INTERFACE_LANGUAGE. Service restarted; no download or rebuild."
     exit 0
 fi
@@ -118,12 +120,14 @@ if ! cmp -s "$HERE/tools/$UNIT" "$UNIT_DST"; then
     install -m 644 "$HERE/tools/$UNIT" "$UNIT_DST"
     echo "service unit updated"
 fi
-systemctl daemon-reload
-systemctl restart "$UNIT"
-sleep 2
-if systemctl is-active --quiet "$UNIT"; then
-    echo "Done, the service is running. Logs: journalctl -u sysdvr-lite -f"
+if [ "$BINARY" -eq 1 ]; then
+    DOCK_BUILD=/opt/sysdvr-dock-2.0.0/bin
 else
-    echo "warning: the service is not active, see: journalctl -u sysdvr-lite -n 30" >&2
-    exit 1
+    step "Building the USB dock clients"
+    DOCK_BUILD="$HERE/build/dock"
+    cmake -S "$HERE/dock" -B "$DOCK_BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$DOCK_BUILD" --parallel 2
+    ctest --test-dir "$DOCK_BUILD" --output-on-failure
 fi
+step "Installing automatic USB source selection"
+sh "$HERE/dock/deploy.sh" "$DOCK_BUILD"

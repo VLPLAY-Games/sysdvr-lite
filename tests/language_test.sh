@@ -45,6 +45,7 @@ STUB
 cat > "$TEST_DIR/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$COMMAND_LOG"
+if [ "${1:-}" = is-enabled ]; then exit "${TEST_DOCK_ENABLED:-1}"; fi
 STUB
 cat > "$TEST_DIR/bin/sleep" <<'STUB'
 #!/usr/bin/env bash
@@ -60,6 +61,10 @@ PATH="$TEST_DIR/bin:$PATH" bash "$TEST_DIR/update.sh" --language en
 [ "$(sysdvr_get_language "$file")" = en ]
 sed '/^SYSDVR_LANGUAGE=/d' "$file" > "$TEST_DIR/actual"
 cmp "$TEST_DIR/expected" "$TEST_DIR/actual"
+[ "$(grep -c '^restart sysdvr-lite.service$' "$COMMAND_LOG")" = 2 ]
+TEST_DOCK_ENABLED=0 PATH="$TEST_DIR/bin:$PATH" bash "$TEST_DIR/update.sh" --language ru
+TEST_DOCK_ENABLED=0 PATH="$TEST_DIR/bin:$PATH" bash "$TEST_DIR/update.sh" --language en
+[ "$(grep -c '^restart sysdvr-dock.service$' "$COMMAND_LOG")" = 2 ]
 [ "$(grep -c '^restart sysdvr-lite.service$' "$COMMAND_LOG")" = 2 ]
 cp "$file" "$TEST_DIR/before-invalid"
 if PATH="$TEST_DIR/bin:$PATH" bash "$TEST_DIR/update.sh" --language invalid 2>/dev/null; then exit 1; fi

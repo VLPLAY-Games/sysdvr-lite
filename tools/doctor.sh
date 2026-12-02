@@ -16,6 +16,11 @@ BIN="$(command -v sysdvr-lite || true)"; [ -n "$BIN" ] || BIN="$ROOT/build/sysdv
 if [ -x "$BIN" ]; then "$BIN" --version 2>&1; else echo "binary not found"; fi
 [ -d "$ROOT/.git" ] && echo "checkout: $ROOT ($(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null))"
 
+sec "dock 2.0.0"
+cat /opt/sysdvr-dock-2.0.0/VERSION 2>/dev/null || true
+run systemctl status sysdvr-dock sysdvr-dock-frametap sysdvr-dock-waiting --no-pager
+run journalctl -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-dock-waiting -n 50 --no-pager --no-hostname -o short-iso
+
 sec "board and system"
 echo "model:  $({ tr -d '\0' < /proc/device-tree/model; } 2>/dev/null || echo unknown)"
 echo "kernel: $(uname -srm)"

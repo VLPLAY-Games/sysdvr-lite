@@ -1,0 +1,213 @@
+--- a/tier4/applet-mitm/source/applet_mitm_nv.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_nv.cpp
+@@ -2981,7 +2981,7 @@
+          * ignore unknown bits. Only an explicit UI source permits menu buffering. */
+         u16 DockSourceFlags() {
+             if (!g_viewer_dock_source.load(std::memory_order_relaxed)) { return 0; }
+-            return static_cast<u16>(0x0100u | (g_ui_session_active.load(std::memory_order_relaxed) ? 0x0200u : 0u));
++            return static_cast<u16>(0x0100u | (AudioMenuSource() ? 0x0200u : 0u));
+         }
+ 
+ 
+@@ -3372,6 +3372,48 @@
+                 const u64 next = mi.base_address + mi.size;
+                 if (next <= addr) { break; }
+                 addr = next;
++            }
++            /* Device mappings can split a buffer or merge its allocation
++             * with neighbouring resources. Divisibility alone then omits the
++             * real slot (observed in The Witcher 3). Keep the old candidates
++             * first; also sample the boundaries of contiguous mapped runs.
++             * The temporal matcher still has to identify each slot. */
++            if (separate) {
++                auto add = [&](u64 base) {
++                    for (u32 k = 0; k < n; ++k) { if (out[k] == base) { return; } }
++                    if (n < max) { out[n] = base; if (devc) { devc[n] = 1; } ++n; }
++                };
++                u64 run_base = 0, run_end = 0;
++                auto finish = [&]() {
++                    if (run_end - run_base >= buf) {
++                        add(run_base);
++                        add(run_end - buf);
++                    }
++                    run_base = run_end = 0;
++                };
++                addr = 0;
++                for (u32 steps = 0; steps < 4000 && n < max; ++steps) {
++                    ::ams::svc::MemoryInfo mi = {};
++                    ::ams::svc::PageInfo pi = {};
++                    if (!DbgQuery(dbg, std::addressof(mi), std::addressof(pi), addr) || mi.size == 0) { break; }
++                    const bool dev = (static_cast<u32>(mi.attribute) & ::ams::svc::MemoryAttribute_DeviceShared) != 0 || mi.device_count > 0;
++                    if (dev) {
++                        if (run_end != mi.base_address) { finish(); run_base = mi.base_address; }
++                        run_end = mi.base_address + mi.size;
++                        if (mi.size >= buf) { add(mi.base_address); add(mi.base_address + mi.size - buf); }
++                        LogLine("   slot map: %llx +%llx devices %u", static_cast<unsigned long long>(mi.base_address), static_cast<unsigned long long>(mi.size), mi.device_count);
++                    } else { finish(); }
++                    const u64 next = mi.base_address + mi.size;
++                    if (next <= addr) { break; }
++                    addr = next;
++                }
++                finish();
++                for (u32 i = 1; i < n; ++i) {
++                    for (u32 j = i; j > 0 && out[j - 1] > out[j]; --j) {
++                        std::swap(out[j - 1], out[j]);
++                        if (devc) { std::swap(devc[j - 1], devc[j]); }
++                    }
++                }
+             }
+             return n;
+         }
+@@ -7607,6 +7649,9 @@
+                 g_strip_flip = present_flip;
+                 /* v0.7.14: the overlays showing now, over the game (not on a
+                  * flipped present: the output flip would mirror them) */
++                const bool overlay_guard = present_flip == 0 && OverlaysArmed();
++                if (overlay_guard) { OverlayReadLock(); }
++                ON_SCOPE_EXIT { if (overlay_guard) { OverlayReadUnlock(); } };
+                 BlendSlot ov[MaxOverlaySlots];
+                 g_ovl_nslots = present_flip == 0 ? OverlaySlotsFor(g_strip_out, ov) : 0;
+                 g_ovl_slots = g_ovl_nslots != 0 ? ov : nullptr;
+@@ -8608,7 +8653,7 @@
+             u32 o_sent0 = 0, o_q0 = q0;
+             /* UI and game have separate capture sessions. HOME stays smooth;
+              * the configured game cap is read again on every game session. */
+-            const bool menu_session=g_ui_session_active.load(std::memory_order_relaxed);
++            const bool menu_session=AudioMenuSource();
+             const unsigned profile_fps=sft::dock::CaptureFps(
+                 g_stream_fps.load(std::memory_order_relaxed),menu_session);
+             sft::dock::CapturePacer profile_pacer(profile_fps);
+--- a/tier4/applet-mitm/source/applet_mitm_audio.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.cpp
+@@ -9,6 +9,13 @@
+     constinit std::atomic<bool> g_audio_enabled{false};
+     constinit std::atomic<bool> g_audio_active{false};
+     constinit std::atomic<u32>  g_audio_state{0};
++
++    bool AudioMenuSource() {
++        const u64 live = g_live_pid.load(std::memory_order_relaxed);
++        return g_ui_session_active.load(std::memory_order_relaxed) ||
++               (g_viewer_dock_source.load(std::memory_order_relaxed) && live != 0 &&
++                live == g_applet_target_pid.load(std::memory_order_relaxed));
++    }
+ 
+     namespace {
+ 
+@@ -178,15 +185,16 @@
+         struct RecSet {
+             RecBuffer *desc;
+             u8 (*pcm)[RecSize];
++            size_t capacity = RecSize;
+         };
+         constexpr RecSet GameRec = { g_recbuf, g_rec_bufs };
+-        constexpr RecSet HomeRec = { g_home_recbuf, g_home_bufs };
++        constexpr RecSet HomeRec = { g_home_recbuf, g_home_bufs, 0x400 };
+ 
+         ::Result RecAppend(::Service *srv, const RecSet &set, size_t i) {
+             set.desc[i] = {};
+             set.desc[i].sample_buffer_ptr = reinterpret_cast<u64>(set.pcm[i]);
+-            set.desc[i].sample_buffer_capacity = RecSize;
+-            set.desc[i].data_size = RecSize;
++            set.desc[i].sample_buffer_capacity = set.capacity;
++            set.desc[i].data_size = set.capacity;
+             const u64 client = reinterpret_cast<u64>(std::addressof(set.desc[i]));
+             return serviceDispatchIn(srv, 8, client,
+                 .buffer_attrs = { SfBufferAttr_HipcAutoSelect | SfBufferAttr_In },
+@@ -210,7 +218,7 @@
+                 for (size_t j = 0; j < RecCount; ++j) { if (ptrs[k] == reinterpret_cast<u64>(std::addressof(set.desc[j]))) { i = j; } }
+                 if (i == RecCount) { continue; }
+                 const u64 d = set.desc[i].data_size;
+-                f(set.pcm[i], (d != 0 && d <= RecSize) ? static_cast<size_t>(d) : RecSize);
++                f(set.pcm[i], (d != 0 && d <= set.capacity) ? static_cast<size_t>(d) : set.capacity);
+                 static_cast<void>(RecAppend(srv, set, i));
+             }
+             return true;
+@@ -384,16 +392,19 @@
+          * gives the ring back when the session ends. Volumes are only read. */
+         constexpr u64 QlaunchId = UINT64_C(0x0100000000001000);
+         constexpr u64 PlayerSelectId = UINT64_C(0x0100000000001007);
+-
+-        /* Dock-only experiment: playerSelect has its own applet mix. This
+-         * deliberately runs only inside a UI capture session; the game's
+-         * recorder, grc:d and their timing remain unchanged. Process lifetime
+-         * is used here, not a claim to track arbitrary foreground applets. */
++        constexpr u64 ControllerId = UINT64_C(0x0100000000001003);
++        constexpr u64 SettingsId = UINT64_C(0x010000000000100E);
++
++        /* Library applets own separate audio mixes. Only select these
++         * during UI capture; an Album swapchain has an explicit live PID. */
+         u64 HomeAudioPid() {
+             os::ProcessId pid{0};
+-            if (g_viewer_dock_source.load(std::memory_order_relaxed) &&
+-                R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{PlayerSelectId})) && pid.value != 0) {
+-                return pid.value;
++            if (g_viewer_dock_source.load(std::memory_order_relaxed)) {
++                const u64 live = g_live_pid.load(std::memory_order_relaxed);
++                if (live != 0 && live == g_applet_target_pid.load(std::memory_order_relaxed)) { return live; }
++                for (const u64 id : {ControllerId, PlayerSelectId, SettingsId}) {
++                    if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{id})) && pid.value != 0) { return pid.value; }
++                }
+             }
+             pid.value = 0;
+             if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{QlaunchId}))) { return pid.value; }
+@@ -402,7 +413,7 @@
+ 
+         bool HomeWanted() {
+             return g_audio_enabled.load(std::memory_order_relaxed) && g_audio_active.load(std::memory_order_relaxed) &&
+-                   g_ui_session_active.load(std::memory_order_relaxed);
++                   AudioMenuSource();
+         }
+ 
+         void HomeVolumes(u64 pid) {
+--- a/tier4/applet-mitm/source/applet_mitm_overlay.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_overlay.cpp
+@@ -540,6 +540,16 @@
+             for (u32 r = 0; r < 6; ++r) { rh[r] = Fnv(in + r * TeslaSrcRow, TeslaSrcRow); h = (h ^ rh[r]) * 16777619u; }
+             const u32 pub = g_tesla_pub.load(std::memory_order_relaxed);
+             if ((pub & 2) && h == g_tesla_hash) { return; }
++            /* A queued buffer can already be reused by the overlay producer.
++             * Confirm the full snapshot after a drawing interval, as with
++             * overlayDisp. Reuse conversion scratch; no extra memory. */
++            os::SleepThread(TimeSpan::FromMilliSeconds(5));
++            Pump(g_tesla);
++            for (u32 r = 0; r < 6; ++r) {
++                if (!DbgRead(g_tesla.h, out, src + r * TeslaSrcRow, TeslaSrcRow) ||
++                    std::memcmp(in + r * TeslaSrcRow, out, TeslaSrcRow) != 0) { return; }
++            }
++            if (gen != g_tesla_buffers_gen.load(std::memory_order_relaxed)) { return; }
+             g_tesla_busy_until = now + UINT64_C(1000000000);
+             const u32 di = (pub & 2) ? ((pub & 1) ^ 1) : 0;
+             u8 *dst = g_area + OffBig[di];
+@@ -676,6 +686,9 @@
+         g_fs_active.store(false, std::memory_order_relaxed);
+     }
+ 
++    void OverlayReadLock() { g_area_lock.Lock(); }
++    void OverlayReadUnlock() { g_area_lock.Unlock(); }
++
+     u32 OverlayPlanes(OverlayPlane *out, u32 max) {
+         if (!g_calibrated.load(std::memory_order_relaxed) || !g_area_up.load(std::memory_order_acquire)) { return 0; }
+         const u32 dev = g_area_dev.load(std::memory_order_relaxed);
+--- a/tier4/applet-mitm/source/applet_mitm_overlay.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_overlay.hpp
+@@ -48,6 +48,9 @@
+         u32 dw, dh;                      /* and how big it is there (w, h unless it was copied smaller) */
+     };
+     /* the overlays showing now, bottom first (0..max) */
++    /* Pin the published surfaces through the synchronous VIC fence. */
++    void OverlayReadLock();
++    void OverlayReadUnlock();
+     u32 OverlayPlanes(OverlayPlane *out, u32 max);
+ 
+ }
+--- a/tier4/applet-mitm/source/applet_mitm_audio.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.hpp
+@@ -21,6 +21,8 @@
+     extern std::atomic<u32>  g_audio_state;     /* 0 idle, 1 running, 2 grc:d unavailable, 3 start failed */
+ 
+     void StartAudio();
++    /* Includes an Album session captured through its own swapchain. */
++    bool AudioMenuSource();
+ 
+     /* copies up to max bytes of queued PCM (whole 4-byte frames) into dst */
+     /* v0.7.13: the ring (AudioRingBytes) is the stream's memory - the capture

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+### Features
+- Add isolated Frame Tap USB reception with Cedrus hardware decoding and GPU/DRM output, alongside the unchanged SysDVR 1.3.1 runtime.
+- Automatically select the USB protocol; permanent coordinator, on-demand display workers, watchdog recovery and static localized waiting screens.
+- Add USB-only Switch app/module/overlay with 720p30, 720p60 and 1080p30 game profiles; HOME/system UI uses native 720p with a separate 60 FPS capture cap. Remove network transmission, discovery, network settings and online updater from this Switch build. No automatic overclocking.
+- Support focus-aware HOME/game transitions and player-selection audio, with explicit menu/game metadata and separate bounded audio policies.
+- Keep the Switch backlight off across HOME/game transitions when selected; restore it after USB disconnect.
+- Native-size antialiased waiting text and smooth DRM worker handoffs preserve scanout until the next frame.
+- Integrate both backends into installation, updates, language changes and complete Debian 13 arm64 binary packages.
+
+### Fixes
+- Preserve complete multichannel audio frames and mix concurrent direct audio outputs without concatenating their durations. Include the observed six-channel narration channel in stereo.
+- Ignore unused audio-buffer descriptor fields while retaining allocation bounds: uninitialized offsets caused missing narration and intermittent loading audio in The Witcher 3.
+- Bound Binder command logging instead of producing a line every frame. Temporary audio investigation counters and raw capture transport are excluded from the normal module.
+
+### Validation and limits
+- Hardware-tested USB/HDMI reconnect, boot, watchdog, HOME60/game1080p30 cycles, screen-off and waiting handoffs. Minute-long dock-only latency averages:15.1ms at720p30,18.1ms at1080p30; these exclude Switch capture/encoding and monitor processing. CMA128MiB retained about65MiB free at1080p30.
+- Physical SysDVR selection in the combined manager remains deferred; original runtime tests and build inputs are preserved. Rapid Frame Tap client restarts may require automatic synchronization retries. Witcher 3 loading narration, menu and gameplay audio were confirmed clean with AM DVR patches disabled; Persona 5 Royal including the third semester was also checked without observed problems.
+
+- Latest clean-module Witcher 3 720p30 minute: 19.07 ms average / 20.59 ms p95 packet-to-vblank, 9.8% of one core, at least 77.7 MiB free CMA; zero ALSA underruns, audio write errors or queue overflows. Different scenes/refresh phases prevent a controlled comparison with earlier runs.
+- This project build was tested only on Switch firmware 22.5.0. Menu/game handoffs can pause briefly; Ultrahand may need a second initial opening. All 19 runtime patches are included; temporary audio investigation instrumentation is excluded.
+
+
 ## 1.3.1 (2026-11-23)
 
 ### Fixes

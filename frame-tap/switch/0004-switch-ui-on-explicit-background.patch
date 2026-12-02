@@ -1,0 +1,111 @@
+--- a/tier4/applet-mitm/source/applet_mitm_am.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_am.hpp
+@@ -51,6 +51,9 @@
+ AMS_SF_DEFINE_MITM_INTERFACE(ams::mitm::applet, IAmOeMitm, AMS_AM_OE_MITM_INTERFACE_INFO, 0x2AB1E152)
+ 
+ namespace ams::mitm::applet {
++
++    /* Only explicit Background (3), for this exact PID and an SFTM viewer. */
++    bool DockGameBackground(u64 pid);
+ 
+     /* v0.7.18: homebrew is told the console is docked (config homebrew_docked) */
+     extern std::atomic<bool> g_hb_docked;
+--- a/tier4/applet-mitm/source/applet_mitm_am.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_am.cpp
+@@ -1,8 +1,16 @@
+ #include "applet_mitm_am.hpp"
+ #include "applet_mitm_donor.hpp"
+ #include "applet_mitm_log.hpp"
++#include "applet_mitm_nv.hpp"
+ 
+ namespace ams::mitm::applet {
++
++    namespace { constinit std::atomic<u64> g_dock_focus_snapshot{0}; }
++    bool DockGameBackground(u64 pid) {
++        if (!pid || !g_viewer_dock_source.load(std::memory_order_relaxed)) { return false; }
++        const u64 snapshot = g_dock_focus_snapshot.load(std::memory_order_relaxed);
++        return (snapshot >> 8) == pid && (snapshot & 255) == 3;
++    }
+ 
+     namespace {
+ 
+@@ -147,6 +155,9 @@
+         u8 state = 0;
+         R_TRY(serviceDispatchOut(m_forward_service.get(), 9, state));
+         out.SetValue(state);
++        if (!IsHomebrewApp(m_client_info) && m_client_info.process_id.value < (UINT64_C(1) << 56)) {
++            g_dock_focus_snapshot.store((m_client_info.process_id.value << 8) | state, std::memory_order_relaxed);
++        }
+         if (!IsHomebrewApp(m_client_info) && state != m_last_observed_focus.exchange(state, std::memory_order_relaxed)) {
+             LogLine("am: focus pid %llu state %u", static_cast<unsigned long long>(m_client_info.process_id.value), state);
+         }
+--- a/tier4/applet-mitm/source/applet_mitm_nv.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_nv.cpp
+@@ -29,6 +29,7 @@
+  * request = _NV_IOWR(0, 0x01, sizeof) -> 0xC0??0001 with ?? = total size.
+  */
+ #include "applet_mitm_nv.hpp"
++#include "applet_mitm_am.hpp"
+ #include "applet_mitm_sm.hpp"
+ #include "applet_mitm_log.hpp"
+ #include "applet_mitm_dmdbg.hpp"
+@@ -3797,6 +3798,7 @@
+                     os::SleepThread(TimeSpan::FromMilliSeconds(200));
+                 }
+                 bool presenting = g_queue_count.load(std::memory_order_relaxed) != q_before;
++                if (have_app && DockGameBackground(pid.value)) { presenting = false; }
+                 /* v0.7.14: whose frames they were - the Album in front of a
+                  * suspended game presents, the game does not */
+                 bool applet_target = false;
+@@ -8095,6 +8097,10 @@
+                 if (g_app_excluded.load(std::memory_order_relaxed)) { why = "this app was excluded"; end = StreamEnd::Disabled; break; }
+                 if (g_ui_session_active.load(std::memory_order_relaxed) && g_game_presented_in_ui.load(std::memory_order_relaxed)) { why = "a game is on screen"; end = StreamEnd::GameGone; break; }   /* v0.7.14 */
+                 if (g_detach_on_home && !g_ui_session_active.load(std::memory_order_relaxed)) {
++                    if (g_ui_stream_armed && DockGameBackground(g_live_pid.load(std::memory_order_relaxed))) {
++                        LogLine("home: explicit AM background - switching to UI capture");
++                        why = "AM background"; end = StreamEnd::GameGone; break;
++                    }
+                     const u64 qt = g_queue_tick.load(std::memory_order_relaxed);
+                     if (qt != 0) {
+                         const u64 age_ms = armTicksToNs(armGetSystemTick() - qt) / UINT64_C(1000000);
+@@ -8624,6 +8630,10 @@
+                     why = "a game is on screen"; end = StreamEnd::GameGone; break;
+                 }
+                 if (live && g_detach_on_home && !g_ui_session_active.load(std::memory_order_relaxed)) {
++                    if (g_ui_stream_armed && DockGameBackground(g_live_pid.load(std::memory_order_relaxed))) {
++                        LogLine("home: explicit AM background - switching to UI capture");
++                        why = "AM background"; end = StreamEnd::GameGone; break;
++                    }
+                     const u64 qt = g_queue_tick.load(std::memory_order_relaxed);
+                     if (qt != 0) {
+                         const u64 age_ms = armTicksToNs(armGetSystemTick() - qt) / UINT64_C(1000000);
+--- a/tier4/applet-mitm/source/applet_mitm_service.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_service.cpp
+@@ -5,6 +5,7 @@
+ #include "applet_mitm_log.hpp"
+ #include "applet_mitm_gbuf.hpp"
+ #include "applet_mitm_nv.hpp"
++#include "applet_mitm_am.hpp"
+ #include "applet_mitm_control.hpp"
+ #include "applet_mitm_uibinder.hpp"
+ #include <atomic>
+@@ -322,7 +323,7 @@
+             if (album) { g_applet_target_pid.store(ci.process_id.value, std::memory_order_relaxed); }
+             else if (ci.process_id.value == g_app_pid.load(std::memory_order_relaxed)) { g_app_present_tick.store(armGetSystemTick(), std::memory_order_relaxed); }
+             if (g_ui_session_active.load(std::memory_order_relaxed)) {
+-                g_game_presented_in_ui.store(true, std::memory_order_relaxed);
++                if (!DockGameBackground(ci.process_id.value)) { g_game_presented_in_ui.store(true, std::memory_order_relaxed); }
+             } else {
+                 g_present_pid.store(ci.process_id.value, std::memory_order_relaxed);
+                 RecordPresent(qs, have_fence, fn, fv, xf, crop);
+--- a/tier4/applet-mitm/source/applet_mitm_main.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_main.cpp
+@@ -1152,7 +1152,7 @@
+         /* M76: this line used to print jpg=off before jpg was parsed, and
+          * called every build a "read-only observer". The flag dump below is
+          * the record of what this boot armed. */
+-        mitm::applet::LogLine("applet-mitm v0.7.23-dock-source3: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
++        mitm::applet::LogLine("applet-mitm v0.7.23-dock-source4: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
+                               mitm::applet::g_grc_armed ? "ARMED" : "off",
+                               ATMOSPHERE_RELEASE_VERSION_MAJOR, ATMOSPHERE_RELEASE_VERSION_MINOR, ATMOSPHERE_RELEASE_VERSION_MICRO);
+         {

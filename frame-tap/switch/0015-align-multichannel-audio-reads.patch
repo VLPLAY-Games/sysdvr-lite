@@ -1,0 +1,83 @@
+--- /dev/null
++++ b/tier4/applet-mitm/source/dock_audout.hpp
+@@ -0,0 +1,21 @@
++#pragma once
++#include <cstddef>
++#include <cstdint>
++
++namespace sft::audout {
++inline bool Supported(std::uint32_t rate, std::uint32_t channels, std::uint32_t format) {
++    return rate == 48000 && channels >= 1 && channels <= 8 && format == 2;
++}
++inline std::size_t ReadBytes(std::size_t remaining, std::size_t scratch, unsigned channels) {
++    if (channels == 0 || channels > 8) return 0;
++    const std::size_t frame = channels * 2;
++    const std::size_t bytes = remaining < scratch ? remaining : scratch;
++    return bytes / frame * frame;
++}
++inline bool ValidRange(std::uint64_t address, std::uint64_t capacity,
++                       std::uint64_t offset, std::uint64_t size) {
++    return address != 0 && size != 0 && size <= 0x40000 && offset <= capacity &&
++           size <= capacity-offset && offset <= UINT64_MAX-address &&
++           size <= UINT64_MAX-(address+offset);
++}
++}
+--- a/tier4/applet-mitm/source/applet_mitm_audout.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_audout.hpp
+@@ -56,8 +56,9 @@
+     class AudOutObjMitm : public sf::MitmServiceImplBase {
+         private:
+             u32 m_channels = 2;
++            bool m_supported = false;
+         public:
+-            AudOutObjMitm(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c, u32 channels) : MitmServiceImplBase(std::forward<std::shared_ptr<::Service>>(s), c), m_channels(channels) { /* ... */ }
++            AudOutObjMitm(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c, u32 channels, bool supported) : MitmServiceImplBase(std::forward<std::shared_ptr<::Service>>(s), c), m_channels(channels), m_supported(supported) { /* ... */ }
+             static bool ShouldMitm(const sm::MitmProcessInfo &) { return true; }
+         private:
+             void Take(const void *buf, size_t size);
+--- a/tier4/applet-mitm/source/applet_mitm_audout.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audout.cpp
+@@ -1,4 +1,5 @@
+ #include "applet_mitm_audout.hpp"
++#include "dock_audout.hpp"
+ #include "applet_mitm_audio.hpp"
+ #include "applet_mitm_dmdbg.hpp"
+ #include "applet_mitm_log.hpp"
+@@ -106,7 +107,7 @@
+         const sf::cmif::DomainObjectId target{serviceGetObjectId(std::addressof(obj))};
+         auto fwd = MakeForward(obj);
+         PendForward(fwd);
+-        out.SetValue(sf::CreateSharedObjectEmplaced<IAudOutObjMitm, AudOutObjMitm>(decltype(fwd)(fwd), m_client_info, info.channel_count), target);
++        out.SetValue(sf::CreateSharedObjectEmplaced<IAudOutObjMitm, AudOutObjMitm>(decltype(fwd)(fwd), m_client_info, info.channel_count, sft::audout::Supported(info.sample_rate, info.channel_count, info.sample_format)), target);
+         R_SUCCEED();
+     }
+ 
+@@ -119,19 +120,24 @@
+     }
+ 
+     void AudOutObjMitm::Take(const void *buf, size_t size) {
+-        if (size < sizeof(AudOutBuffer) || !AudioOutWanted()) { return; }
++        if (!m_supported || size < sizeof(AudOutBuffer) || !AudioOutWanted()) { return; }
+         AudOutBuffer b;
+         std::memcpy(std::addressof(b), buf, sizeof(b));
+-        if (b.buffer == 0 || b.data_size == 0 || b.data_size > 0x40000) { return; }
++        if (!sft::audout::ValidRange(b.buffer,b.buffer_size,b.data_offset,b.data_size)) { return; }
+         /* read through the stream's debug handle on this very game, if it holds one */
+         std::scoped_lock lk(g_app_dbg_lock);
+         const u32 dbg = g_app_dbg.load(std::memory_order_acquire);
+         if (dbg == 0 || g_app_dbg_pid.load(std::memory_order_relaxed) != m_client_info.process_id.value) { return; }
+         const u64 src = b.buffer + b.data_offset;
+-        for (u64 off = 0; off < b.data_size; off += sizeof(g_audout_scratch)) {
+-            const size_t n = static_cast<size_t>(b.data_size - off < sizeof(g_audout_scratch) ? b.data_size - off : sizeof(g_audout_scratch));
++        /* Each conversion starts at channel 0. A 4096-byte read splits a
++         * six-channel s16 frame (12 bytes), rotating channels in the next
++         * chunk. Keep every read aligned, without accumulating extra audio. */
++        for (u64 off = 0; off < b.data_size; ) {
++            const size_t n = sft::audout::ReadBytes(static_cast<size_t>(b.data_size-off),sizeof(g_audout_scratch),m_channels);
++            if (n == 0) { break; }
+             if (!DbgRead(static_cast<svc::Handle>(dbg), g_audout_scratch, src + off, n)) { return; }
+             AudioOutFeed(g_audout_scratch, n, m_channels);
++            off += n;
+         }
+     }
+ 
