@@ -6,7 +6,7 @@
  #include "../../tier4/applet-mitm/source/dock_profile.hpp"
 +#include "../../tier4/applet-mitm/source/dock_volume.hpp"
  #include "../../tier4/applet-mitm/source/shot_buttons.hpp"
- 
+
  #include "ui.hpp"
 @@ -214,6 +215,7 @@
          int shot_combo = 0;     /* index into ComboNames */
@@ -68,7 +68,7 @@
  #include "../../common/sound_patch.hpp"
 @@ -310,6 +311,21 @@
                  }), 60);
- 
+
                  list->addItem(new tsl::elm::CategoryHeader("Game sound"));
 +                {
 +                    unsigned volume=100;
@@ -122,12 +122,12 @@
 --- a/tier4/applet-mitm/source/applet_mitm_audio.hpp
 +++ b/tier4/applet-mitm/source/applet_mitm_audio.hpp
 @@ -18,6 +18,7 @@
- 
+
      extern std::atomic<bool> g_audio_enabled;   /* the setting ("audio" token / audio = 1) */
      extern std::atomic<bool> g_audio_active;    /* a live stream is running */
 +    extern std::atomic<u32> g_stream_volume;
      extern std::atomic<u32>  g_audio_state;     /* 0 idle, 1 running, 2 grc:d unavailable, 3 start failed */
- 
+
      void StartAudio();
 --- a/tier4/applet-mitm/source/applet_mitm_audio.cpp
 +++ b/tier4/applet-mitm/source/applet_mitm_audio.cpp
@@ -142,7 +142,7 @@
      constinit std::atomic<bool> g_audio_active{false};
      constinit std::atomic<u32>  g_audio_state{0};
 +    constinit std::atomic<u32> g_stream_volume{100};
- 
+
      bool AudioMenuSource() {
          const u64 live = g_live_pid.load(std::memory_order_relaxed);
 @@ -549,6 +551,7 @@
@@ -152,7 +152,7 @@
 +        sft::volume::Apply(dst, n, g_stream_volume.load(std::memory_order_relaxed));
          return n;
      }
- 
+
 --- a/tier4/applet-mitm/source/applet_mitm_control.hpp
 +++ b/tier4/applet-mitm/source/applet_mitm_control.hpp
 @@ -10,6 +10,7 @@
@@ -176,7 +176,7 @@
 @@ -86,6 +86,11 @@
                      R_SUCCEED();
                  }
- 
+
 +                Result SetStreamVolume(u32 percent) {
 +                    g_stream_volume.store(std::min(percent,100u)/5*5,std::memory_order_relaxed);
 +                    R_SUCCEED();
@@ -213,7 +213,7 @@
 +                                    hbdocked ? " hbdocked" : "", vinput ? " vinput" : "", scale1080 ? " scale1080" : "", memboost ? " memboost" : "", usbgopbuf,fpsbuf,volbuf);
          return (w < 0 || static_cast<size_t>(w) >= cap) ? 0 : static_cast<size_t>(w);
      }
- 
+
 --- a/tier4/applet-mitm/source/applet_mitm_main.cpp
 +++ b/tier4/applet-mitm/source/applet_mitm_main.cpp
 @@ -683,6 +683,7 @@
@@ -232,3 +232,157 @@
          mitm::applet::g_audio_enabled.store(ArmFileContains("audio"));
          mitm::applet::LogLine("install type from GetEntryType(sdmc:/applet-mitm.armed) rc=0x%x", mitm::applet::g_arm_probe_rc);
          mitm::applet::LogLine("%s: %.*s", mitm::applet::g_release_mode ? "release install, sdmc:/config/switch-frame-tap/config.ini ->" : "TEST install, sdmc:/applet-mitm.armed",
+--- a/tier4/applet-mitm/test/armfile_test.cpp
++++ b/tier4/applet-mitm/test/armfile_test.cpp
+@@ -136,89 +136,89 @@
+     }
+
+     /* M98: the release config */
+-    ExpectRelease("", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("# comment\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("[stream]\r\nquality=low\r\nkeyframe_interval = 30\r\nmax_resolution = 720\r\n", "vic exec dbg usb live nvqp=28 nvgop=30 wait=20 cap720 audio streamfps=30");
+-    ExpectRelease("quality=high\nqp=22\nstart_delay=5\n", "vic exec dbg usb live nvqp=22 nvgop=60 wait=5 audio streamfps=30");
+-    ExpectRelease("qp=99\nkeyframe_interval=0\nstart_delay=-3\nmax_resolution=4k\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("; quality=low\n#qp=30\nallow_untested_firmware = 1", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 anyfw audio streamfps=30");
+-    ExpectRelease("myquality=low\nquality_x=low\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("# comment\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("[stream]\r\nquality=low\r\nkeyframe_interval = 30\r\nmax_resolution = 720\r\n", "vic exec dbg usb live nvqp=28 nvgop=30 wait=20 cap720 audio streamfps=30 streamvol=100");
++    ExpectRelease("quality=high\nqp=22\nstart_delay=5\n", "vic exec dbg usb live nvqp=22 nvgop=60 wait=5 audio streamfps=30 streamvol=100");
++    ExpectRelease("qp=99\nkeyframe_interval=0\nstart_delay=-3\nmax_resolution=4k\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("; quality=low\n#qp=30\nallow_untested_firmware = 1", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 anyfw audio streamfps=30 streamvol=100");
++    ExpectRelease("myquality=low\nquality_x=low\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.3: audio is on unless audio = 0 */
+-    ExpectRelease("audio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30");
+-    ExpectRelease("audio = 1\nquality = low\n", "vic exec dbg usb live nvqp=28 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("audio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30 streamvol=100");
++    ExpectRelease("audio = 1\nquality = low\n", "vic exec dbg usb live nvqp=28 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.4: webcam mode */
+-    ExpectRelease("usb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("usb_mode = viewer\naudio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30");
+-    ExpectRelease("usb_mode = Webcam2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("usb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = viewer\naudio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = Webcam2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.6: the bitrate experiment */
+-    ExpectRelease("encoder_test = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nvab streamfps=30");
++    ExpectRelease("encoder_test = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nvab streamfps=30 streamvol=100");
+     /* v0.7: the network transport */
+-    ExpectRelease("network = 1\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("homebrew = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nohb streamfps=30");
++    ExpectRelease("network = 1\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("homebrew = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nohb streamfps=30 streamvol=100");
+     /* v0.7: one connection at a time */
+-    ExpectRelease("connection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("connection = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("connection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("connection = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.7.7: the uncompressed webcam */
+-    ExpectRelease("connection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("usb_mode = webcam\nconnection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("connection = webcam-anything\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("connection = usb\nusb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("usb_mode = webcam\nconnection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("connection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = webcam\nconnection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("connection = webcam-anything\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("connection = usb\nusb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = webcam\nconnection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* M99: screenshots */
+-    ExpectRelease("screenshot = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
+-    ExpectRelease("screenshot = 1\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=2 audio streamfps=30");
+-    ExpectRelease("screenshot = 0\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("screenshot = 1\nscreenshot_buttons = 9\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
++    ExpectRelease("screenshot = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=2 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 0\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 9\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
+     /* a comment word must not arm a flag the way an arm-file token would */
+-    ExpectRelease("# grc dump nvp\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("# grc dump nvp\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* default on; only detach_on_home=0 emits nodethome */
+-    ExpectRelease("detach_on_home = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome streamfps=30");
++    ExpectRelease("detach_on_home = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome streamfps=30 streamvol=100");
+     /* v0.7.12: early collection (PR #12) - on by default, 0 or ab emit a token */
+-    ExpectRelease("early_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyoff streamfps=30");
+-    ExpectRelease("early_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab streamfps=30");
+-    ExpectRelease("early_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("early_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyoff streamfps=30 streamvol=100");
++    ExpectRelease("early_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab streamfps=30 streamvol=100");
++    ExpectRelease("early_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.7.21: mid-read collection - the default (no token) is the build's, 0 / 1 / ab say so */
+-    ExpectRelease("mid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midoff streamfps=30");
+-    ExpectRelease("mid_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midon streamfps=30");
+-    ExpectRelease("mid_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midab streamfps=30");
+-    ExpectRelease("early_collect = ab\nmid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab midoff streamfps=30");
++    ExpectRelease("mid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midoff streamfps=30 streamvol=100");
++    ExpectRelease("mid_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midon streamfps=30 streamvol=100");
++    ExpectRelease("mid_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midab streamfps=30 streamvol=100");
++    ExpectRelease("early_collect = ab\nmid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab midoff streamfps=30 streamvol=100");
+     ExpectContains("vic exec dbg usb live midoff", "mid", false);
+     /* v0.7.12: screen off while streaming */
+-    ExpectRelease("screen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio screenoff streamfps=30");
+-    ExpectRelease("screen_off = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("detach_on_home = 0\nscreen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome screenoff streamfps=30");
++    ExpectRelease("screen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio screenoff streamfps=30 streamvol=100");
++    ExpectRelease("screen_off = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("detach_on_home = 0\nscreen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome screenoff streamfps=30 streamvol=100");
+     /* v0.7.11: screenshots next to the system's */
+-    ExpectRelease("screenshot = 1\nscreenshot_location = album\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 shotalbum audio streamfps=30");
+-    ExpectRelease("screenshot = 1\nscreenshot_location = app\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
++    ExpectRelease("screenshot = 1\nscreenshot_location = album\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 shotalbum audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_location = app\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
+     /* v0.7.11: custom combos (ZR = bit 9 = 512, Down = bit 15 = 32768) */
+-    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = ZR+Down+Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 shotcap audio streamfps=30");
+-    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = zr + down\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 audio streamfps=30");
+-    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=0 shotcap audio streamfps=30");
+-    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
+-    ExpectRelease("detach_on_home = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = ZR+Down+Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 shotcap audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = zr + down\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=0 shotcap audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
++    ExpectRelease("detach_on_home = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.7.14: the HOME menu and the overlays (beta) */
+-    ExpectRelease("home_menu = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu streamfps=30");
+-    ExpectRelease("overlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays streamfps=30");
+-    ExpectRelease("overlays = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("home_menu = 1\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu overlays streamfps=30");
++    ExpectRelease("home_menu = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu streamfps=30 streamvol=100");
++    ExpectRelease("overlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays streamfps=30 streamvol=100");
++    ExpectRelease("overlays = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("home_menu = 1\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu overlays streamfps=30 streamvol=100");
+     /* v0.7.18: homebrew told the console is docked */
+-    ExpectRelease("homebrew_docked = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked streamfps=30");
+-    ExpectRelease("homebrew_docked = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("homebrew_docked = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked streamfps=30 streamvol=100");
++    ExpectRelease("homebrew_docked = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.7.20: the viewer's controller */
+-    ExpectRelease("viewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio vinput streamfps=30");
+-    ExpectRelease("viewer_input = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
+-    ExpectRelease("homebrew_docked = 1\nviewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked vinput streamfps=30");
++    ExpectRelease("viewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio vinput streamfps=30 streamvol=100");
++    ExpectRelease("viewer_input = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("homebrew_docked = 1\nviewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked vinput streamfps=30 streamvol=100");
+     /* v0.7.20: docked pictures between 720p and 1080p scaled up (#65) */
+-    ExpectRelease("scale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio scale1080 streamfps=30");
+-    ExpectRelease("scale_to_1080 = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("scale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio scale1080 streamfps=30 streamvol=100");
++    ExpectRelease("scale_to_1080 = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     /* v0.7.20: memory boost while streaming */
+-    ExpectRelease("memory_boost = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost streamfps=30");
+-    ExpectRelease("memory_boost = 1\nusb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost usbgop=0 streamfps=30");
+-    ExpectRelease("max_resolution = 720\nscale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 cap720 audio scale1080 streamfps=30");
++    ExpectRelease("memory_boost = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost streamfps=30 streamvol=100");
++    ExpectRelease("memory_boost = 1\nusb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost usbgop=0 streamfps=30 streamvol=100");
++    ExpectRelease("max_resolution = 720\nscale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 cap720 audio scale1080 streamfps=30 streamvol=100");
+     /* usb_keyframe_interval: a token only when set, 0..250 */
+-    ExpectRelease("usb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0 streamfps=30");
+-    ExpectRelease("usb_keyframe_interval = 120\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays usbgop=120 streamfps=30");
+-    ExpectRelease("usb_keyframe_interval = 999\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("usb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0 streamfps=30 streamvol=100");
++    ExpectRelease("usb_keyframe_interval = 120\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays usbgop=120 streamfps=30 streamvol=100");
++    ExpectRelease("usb_keyframe_interval = 999\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
+     {
+         const char *arm = "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0";
+         if (af::Number(arm, std::strlen(arm), "usbgop", 240) != 0) { std::printf("FAIL usbgop=0 not read\n"); ++g_fail; }
