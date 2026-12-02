@@ -185,8 +185,8 @@ uninitialized values in retail games. Read from `buffer`, while validating
 the allocation size, copy limit and end-address overflow. Treating the unused
 offset as an address adjustment caused intermittent missing/choppy audio.
 Witcher pre-menu audio, loading narration and gameplay were confirmed clean
-on firmware 22.5.0 with AM DVR patches disabled. Persona recording-blocked
-sections still need a fresh retest. Host fixtures cover mixing, clipping,
+on firmware 22.5.0 with AM DVR patches disabled. The owner also confirmed Persona 5 Royal, including the third semester,
+without observed problems. Host fixtures cover mixing, clipping,
 frame boundaries and the observed descriptor allocations.
 
 ### Bounded transaction logging (patch 0019)
@@ -198,3 +198,7 @@ Detailed temporary audio counters, played/queued queries, raw diagnostic
 transport and enlarged log buffers are excluded from this patch series.
 
 Clean-module hardware measurements and test limits: [audio validation](../../docs/AUDIO-VALIDATION.md).
+
+Release coverage: this modified build was tested **only on firmware 22.5.0**.
+Menu/game handoffs can pause briefly and Ultrahand may need a second initial
+opening. [Known issues](../../docs/KNOWN-ISSUES.md).

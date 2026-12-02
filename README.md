@@ -21,7 +21,7 @@ Only one USB streaming module may own the Switch USB interface at boot: **enable
 
 - Orange Pi Zero 2W with Armbian / Debian 13 arm64, a working mainline Cedrus decoder and Panfrost GPU driver. Tested kernel: 6.18.
 - Stable power, an HDMI display and a USB data connection to the Switch. This is a streaming dock, not a replacement for Nintendo's charging / USB-PD dock hardware.
-- A Switch with compatible Atmosphère custom firmware. Project Frame Tap testing used firmware 22.5.0.
+- A Switch with compatible Atmosphère custom firmware. This project build has been tested **only on firmware 22.5.0**. Other firmware versions are unverified.
 - Default **CMA: 128 MiB**. The installer configures this; reboot if it changes. A measured 1080p30 run retained about 65 MiB free CMA.
 
 For the board enclosure I use [this Printables case](https://www.printables.com/model/650329-orange-pi-zero-2w-case) simply as a protective board cover. Numerous tests of our own models kept revealing shortcomings; those models are no longer included.
@@ -36,7 +36,7 @@ sudo ./install.sh --language en
 
 The script installs dependencies, builds both backends, configures CMA, preserves existing audio options, and enables `sysdvr-dock.service`. The SysDVR unit remains installed but loses its independent boot startup; the coordinator starts it when a SysDVR console is detected. Frame Tap and waiting workers are started on demand.
 
-After this version reaches `main`, the same installer is available through:
+Install directly from `main`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/main/install.sh | sudo bash -s -- --language en
@@ -44,13 +44,13 @@ curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/main/insta
 
 `--yes` accepts noninteractive installation. `--no-cma` leaves boot memory settings untouched. `--video-mode 1920x1080` can configure a boot HDMI mode if needed. Existing SysDVR-specific CLI options retain their previous meaning; Frame Tap currently uses hardware Cedrus + GPU conversion and the HDMI ALSA device `plughw:CARD=HDMI,DEV=0`.
 
-`--binary` uses the **complete 2.0.0 Debian 13 arm64 archive**, including both dock clients, once it is published on the release page. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
+`--binary` uses the **complete 2.0.0 Debian 13 arm64 archive**, including both dock clients, attached to the release. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
 
 ## Install on the Switch
 
 For SysDVR, see the [console module instructions](switch-module/README.md).
 
-For Frame Tap, use the project's USB-only Switch package with the Frame Tap v0.7.23 launcher/donor. Its files are:
+For Frame Tap, download **FrameTap-USB-Dock-2.0.0-Switch.zip** from [release 2.0.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.0.0). It includes the project's USB-only module/app/overlay and the Frame Tap v0.7.23 launcher/donor, built with all **19 project patches**. Its files are:
 
 ```text
 atmosphere/contents/0100000000000C20/exefs.nsp
@@ -105,9 +105,19 @@ The Switch must also have SysDVR enabled for this rollback to stream. Existing r
 
 ## Validation and limits
 
-On the test board, Frame Tap 720p30 / 1080p30 measured about **15.1 / 18.1 ms** from complete video packet arrival on the dock to KMS vblank, with about **5.1 / 6.7% of one CPU core** used. These are individual minute-long runs, **not Switch-to-display or input-to-photon latency guarantees**. HDMI output was 1080p60; the saved SysDVR 1.3.1 baseline used 720p60, so its 18.3 ms result is not a controlled direct comparison.
+The latest clean-module minute-long Witcher 3 test at **720p30** measured **19.07 ms average / 20.59 ms p95** from a complete video packet on the dock to KMS vblank, about **9.8% of one CPU core**, and at least **77.7 MiB free CMA**. It had no ALSA underruns, audio write errors, queue overflows, client restarts or audio reanchors within the measured minute. [Measurement details and scope](docs/AUDIO-VALIDATION.md).
 
-USB replug, HDMI replug, watchdog recovery, boot startup, HOME60 → game1080p30 → HOME60, screen-off behavior and waiting-screen handoffs were tested on hardware. A fresh physical SysDVR auto-selection test in the combined manager remains deferred; its runtime code and original tests are unchanged. Fast host-client restarts may require automatic retries before the Frame Tap stream resynchronizes. Witcher 3 pre-menu audio, loading narration and gameplay audio were validated with AM DVR patches disabled. Persona recording-blocked sections and compatibility with every title/system applet still need validation.
+Earlier separate runs measured about 15.1 ms at 720p30 and 18.1 ms at 1080p30; the saved SysDVR baseline was 18.3 ms with a different HDMI mode. Different scenes, encoders and refresh phases make these descriptive results, not a controlled performance comparison. They exclude Switch capture/encoding, earlier USB transfer and monitor processing.
+
+Tested games: **The Witcher 3** (including loading narration) and **Persona 5 Royal, including the third semester**, with no problems observed in the owner's checks. AM DVR patches were disabled for the Witcher audio retest. USB/HDMI reconnect, watchdog recovery, boot startup, HOME60 ↔ game1080p30, screen-off and waiting handoffs were also tested.
+
+Known limits:
+
+- This project build has been tested **only on Switch firmware 22.5.0**.
+- Menu ↔ game transitions can briefly pause the picture and sound.
+- Ultrahand may appear on HDMI only after closing and opening it a second time after launching a game; later openings usually work normally.
+- Fast host-client restarts may need automatic retries to resynchronize. A fresh physical SysDVR auto-selection test in the combined manager remains deferred; its original runtime/tests are preserved.
+- These tests do not guarantee every title, system applet, audio layout or firmware. See [known issues](docs/KNOWN-ISSUES.md).
 
 [Architecture and services](dock/README.md) · [Frame Tap receiver](frame-tap/README.md) · [Legacy SysDVR reference](docs/legacy/README-1.3.1.md)
 

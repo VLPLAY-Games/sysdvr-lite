@@ -1,5 +1,9 @@
 # Design notes
 
+The protocol/decoder/display/synchronization sections below describe the
+preserved SysDVR 1.3.1 backend. Version 2.0.0 adds the separate Frame Tap
+backend described at the end; its audio/transport policy is independent.
+
 ## Protocol (checked against the SysDVR source, not only protocol.md)
 
 - Packet header, 18 bytes little endian: magic `CCCCCCCC`, size u32, timestamp u64 (microseconds), flags u8, replay slot u8. Flags: bit0 video, bit1 audio, bit2 data, bit3 replay, bit4 multi-NAL, bit5 error. Maximum payload `0x54000`.
@@ -55,3 +59,25 @@ DRM waiting screens are cached static framebuffers, drawn on state changes in th
 The audio sync guard tracks expected packet end timestamps. A discontinuity over 2 ms or an unavailable ALSA clock suppresses correction for that packet, without changing PCM or timestamps. The next contiguous packet can synchronize normally. ALSA buffer size and the default batching/offset are unchanged in 1.3.0.
 
 A new console hello is reported separately from USB device loss. If it follows game inactivity, the reader preserves the game-waiting state while reopening the session; video resume clears it. Other read errors, display loss or a failed reopen return to console-waiting. This avoids flashing the disconnected-console screen after HOME without changing the Switch module or stream timing.
+
+
+## Version 2.0.0: Frame Tap and worker coordination
+
+The manager detects the USB protocol and selects one systemd-owned worker.
+Frame Tap uses SFTR v2, Cedrus request decoding, NV12 DMA-BUF GPU conversion
+and direct KMS output; it does not use the legacy CPU conversion fallback.
+A static localized waiting worker owns the display when no stream is active.
+See [services and handoffs](../dock/README.md) and
+[Frame Tap protocol/source metadata](../frame-tap/SOURCE-METADATA.md).
+
+The Switch package applies 19 patches to upstream v0.7.23. Its USB-only
+profiles are 720p30/720p60/1080p30; HOME uses a separate native720p60 cap.
+Direct fallback audio uses whole-frame reads and bounds on sample allocations,
+ignores unused descriptor fields, mixes concurrent sources in the existing
+ring and includes the observed narrator channel in stereo. USB volume is
+0–100% in 5% steps, without changing console speaker volume.
+
+This project build was tested only on firmware22.5.0. The Witcher3 and Persona5
+Royal including the third semester were checked without observed problems.
+Menu/game handoffs can pause; Ultrahand may need a second initial opening.
+See [known issues](KNOWN-ISSUES.md) and [measured validation](AUDIO-VALIDATION.md).

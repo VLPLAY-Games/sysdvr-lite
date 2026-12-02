@@ -1,4 +1,23 @@
-# Known issues
+# Known issues — 2.0.0
+
+## Firmware coverage
+
+This project build has been tested **only on Switch firmware 22.5.0**.
+Upstream compatibility statements or SDK build versions do not establish
+validation of this modified build on other firmware.
+
+## Menu ↔ game handoff pauses
+
+Picture and sound may pause briefly while switching between a game and HOME
+or another system window. Capture/encoding sessions and source selection
+change during these handoffs. Output resumes automatically; this is an open
+limitation, not a claim of seamless transitions.
+
+## Fast host-client restarts
+
+Rapid dock-client restarts can require automatic retries to regain SFTR
+framing. Normal steady streaming is separate from this startup limitation.
+
 
 ## Ultrahand may require a second opening
 
@@ -37,8 +56,8 @@ are retained.
 - The previous intermittent narration depended on uninitialized `data_offset`
   values: in one recorded run all narrator buffers were rejected. Correcting
   this also removed the audible loading glitches in the owner's retest.
-- **Still to validate:** Persona 5 Royal sections where recording is blocked,
-  other titles and longer sessions. The Witcher result does not establish
-  compatibility with every recording restriction or audio layout.
+- **Persona 5 Royal:** the owner also confirmed no observed problems, including
+  the third semester. These checks do not establish compatibility with every
+  title, recording restriction, audio layout or longer session.
 - Keep AM DVR patches disabled; the loading crash described above is separate.
   Frame Tap captures audio itself, not from the SysDVR sysmodule.

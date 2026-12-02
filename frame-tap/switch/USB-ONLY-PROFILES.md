@@ -2,7 +2,7 @@
 
 Pinned upstream: TomasUribe/switch-frame-tap v0.7.23,
 `a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4`, GPL-2.0.
-Apply patches 0001 through 0005 in order. This is a dock-specific Switch
+Apply patches 0001 through 0019 in order. This is a dock-specific Switch
 module/app/overlay build, not an upstream Frame Tap release.
 
 ## Profiles
@@ -23,7 +23,7 @@ overlay setting changes preserve the selected profile.
 Choose **Stream profile** in the manager's picture settings or press A on
 the same overlay row. The existing reload command restarts the capture
 session with a fresh IDR. A brief picture/audio handoff pause is expected.
-Rate limits apply to both game and HOME capture. 30-FPS games stay 30 FPS
+The selected profile limits game capture; HOME/system UI has a separate 720p60 cap. 30-FPS games stay 30 FPS
 in a 60-FPS profile. 1080p output requires a suitable game render mode;
 the profile does not enable ReverseNX, upscale 720p, or change clocks.
 The existing optional memory-boost setting is not enabled by a profile.
@@ -34,7 +34,7 @@ skips expired time slots. While waiting, it collects/sends an already-ready
 previous encode. The latest suitable completed present is selected by the
 existing fence-aware capture path, preserving GPU ordering. Audio capture
 continues in its original producer thread and is sent with collected frames.
-The existing audio ring, packet format and playback buffers are unchanged.
+The existing ring size, packet format and playback buffers are retained. Patches 0016–0018 mix concurrent direct audio outputs in that ring, include the observed narration channel and ignore unused descriptor fields. Stream volume is 0–100% in steps of 5 and applies only to USB audio.
 USB keyframe cadence remains a separate frames-between-IDRs setting.
 
 ## Removed network features
@@ -73,3 +73,18 @@ are stream FPS, not game FPS or end-to-end latency. Binary size reductions
 are not measurements of runtime memory savings.
 
 HOME and system UI capture use a separate 60 FPS cap. Game sessions reload the selected profile cap; returning from HOME does not promote a 30 FPS game profile to 60. Native HOME is 720p. Screen-off persists across capture-session transitions.
+
+
+## Release validation and known limits
+
+The 2.0.0 package includes all **19 patches**, the module, manager, overlay
+and upstream v0.7.23 launcher/donor. Network transmission is absent; no AM
+DVR patches are bundled. Preserve an existing config when updating and reboot
+after replacing the module. Never enable SysDVR and Frame Tap USB together.
+
+Only firmware **22.5.0** was tested for this project build. The owner checked
+The Witcher 3 (including loading narration) and Persona 5 Royal including
+the third semester without observed problems. Menu/game handoffs may pause
+briefly. Ultrahand can require a second opening after starting a game.
+See [known issues](../../docs/KNOWN-ISSUES.md) and
+[audio/performance validation](../../docs/AUDIO-VALIDATION.md).

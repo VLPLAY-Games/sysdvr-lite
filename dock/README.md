@@ -73,3 +73,7 @@ vblank flip rather than a new modeset. The manager seeds fbdev with the waiting
 panel and keeps DRM alive without owning master. All these operations are outside
 the steady video path; no extra frame queue is added. Older kernels without
 CLOSEFB fall back to RMFB and may show a brief transition.
+
+Release coverage: only Switch firmware **22.5.0** was tested. Menu/game handoffs
+can pause briefly; Ultrahand may need a second initial opening. See
+[known issues](../docs/KNOWN-ISSUES.md) and [latest measurements](../docs/AUDIO-VALIDATION.md).

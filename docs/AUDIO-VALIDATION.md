@@ -52,8 +52,9 @@ of one CPU core. The saved SysDVR 1.3.1 run averaged 18.270 ms, with a different
 controlled before/after comparison or proof of a regression caused by the fix.
 The measurements exclude Switch capture/encoding, earlier USB transfer and
 monitor processing. Audio end-to-end latency and Switch CPU overhead were not
-measured. Persona recording-blocked scenes, 1080p and longer soak tests were
-not repeated in this run.
+measured. 1080p and longer soak tests were not repeated in this timed run. The owner
+subsequently confirmed Persona 5 Royal, including the third semester, without
+observed problems. This project build was tested only on firmware 22.5.0.
 
 ## Reproducibility checks
 

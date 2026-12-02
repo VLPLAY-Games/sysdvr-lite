@@ -39,3 +39,7 @@ stock metadata-free modules is still a documented limitation to resolve.
 No clocks, FPS policy, video capture, memory donor, USB endpoint or encoding
 settings change in this Switch patch. SysDVR sources, binary and service are
 unchanged. The profile selector is a later separate change.
+
+Release 2.0.0 ships all 19 console patches. This document describes the metadata
+subset, not the complete patch series. Only firmware22.5.0 was tested; menu/game
+handoffs may pause. [Known issues](../docs/KNOWN-ISSUES.md).
