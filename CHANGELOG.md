@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### Source maintenance
+- Move the current Switch build to pinned upstream v0.7.26 with one integration patch in `frame-tap/switch`; remove the old v0.7.23 patch series and duplicate migration directory. Update CI and source build instructions. Published 2.0.0 assets are unchanged; 0.7.26 hardware validation is still in progress.
+
 ### Fixes
-- Capture MyPage audio alongside the other system applet audio sources (patch 0020).
-- Backport upstream size-only restart optimization: skip the buffer-settle wait when picture size changes within the same buffer generation; retain it for rebuilt buffers (patch 0021, upstream 9cae486).
+- Restore current HOME focus on late USB/HDMI attach for the opt-in receiver; wake the console display while the receiver is absent and retain screen-off across active handoffs.
+- Retain direct game audio interception before a late receiver connection while streaming/audio are enabled. No additional audio buffer is introduced; console-side forwarding overhead remains unmeasured.
+- Capture MyPage audio alongside the other system applet audio sources (included in the consolidated Switch integration patch).
+- Backport upstream size-only restart optimization: skip the buffer-settle wait when picture size changes within the same buffer generation; retain it for rebuilt buffers (upstream 9cae486; retained on the new base).
 - Both changes were tested on Switch Lite, HOS 22.5.0, in the downstream USB build. This does not remove all menu/game transition pauses.
 
 
@@ -29,7 +34,7 @@
 - Physical SysDVR selection in the combined manager remains deferred; original runtime tests and build inputs are preserved. Rapid Frame Tap client restarts may require automatic synchronization retries. Witcher 3 loading narration, menu and gameplay audio were confirmed clean with AM DVR patches disabled; Persona 5 Royal including the third semester was also checked without observed problems.
 
 - Latest clean-module Witcher 3 720p30 minute: 19.07 ms average / 20.59 ms p95 packet-to-vblank, 9.8% of one core, at least 77.7 MiB free CMA; zero ALSA underruns, audio write errors or queue overflows. Different scenes/refresh phases prevent a controlled comparison with earlier runs.
-- This project build was tested only on Switch firmware 22.5.0. Menu/game handoffs can pause briefly; Ultrahand may need a second initial opening. All 19 runtime patches are included; temporary audio investigation instrumentation is excluded.
+- This project build was tested only on Switch firmware 22.5.0. Menu/game handoffs can pause briefly; After a Switch reboot, Ultrahand may need one open/close cycle before it appears normally on HDMI. All 19 runtime patches are included; temporary audio investigation instrumentation is excluded.
 
 
 ## 1.3.1 (2026-11-23)

@@ -1,8 +1,8 @@
 # Frame Tap USB Dock — sysdvr-lite 2.0.0
 
-Pinned upstream: TomasUribe/switch-frame-tap v0.7.23,
-`a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4`, GPL-2.0.
-Apply patches 0001 through 0021 in order. This is a dock-specific Switch
+Pinned upstream: TomasUribe/switch-frame-tap v0.7.26,
+`68767a9d84b3bba373643bca807a6cdac2defa20`, GPL-2.0.
+Apply only `0001-usb-dock-integration.patch`. Do not apply the old v0.7.23 series. This is a dock-specific Switch
 module/app/overlay build, not an upstream Frame Tap release.
 
 ## Profiles
@@ -34,7 +34,7 @@ skips expired time slots. While waiting, it collects/sends an already-ready
 previous encode. The latest suitable completed present is selected by the
 existing fence-aware capture path, preserving GPU ordering. Audio capture
 continues in its original producer thread and is sent with collected frames.
-The existing ring size, packet format and playback buffers are retained. Patches 0016–0018 mix concurrent direct audio outputs in that ring, include the observed narration channel and ignore unused descriptor fields. Stream volume is 0–100% in steps of 5 and applies only to USB audio.
+The existing ring size, packet format and playback buffers are retained. The upstream audio implementation mixes concurrent direct outputs, preserves multichannel frame alignment and the narration channel, and ignores unused descriptor offsets. Stream volume is 0–100% in steps of 5 and applies only to USB audio.
 USB keyframe cadence remains a separate frames-between-IDRs setting.
 
 ## Removed network features
@@ -72,27 +72,24 @@ Real-console tests are required beyond those tests. Profile rate readings
 are stream FPS, not game FPS or end-to-end latency. Binary size reductions
 are not measurements of runtime memory savings.
 
-HOME and system UI capture use a separate 60 FPS cap. Game sessions reload the selected profile cap; returning from HOME does not promote a 30 FPS game profile to 60. Native HOME is 720p. Screen-off persists across capture-session transitions.
+HOME and system UI capture use a separate 60 FPS cap. Game sessions reload the selected profile cap; returning from HOME does not promote a 30 FPS game profile to 60. Native HOME is 720p. Screen-off persists across capture-session transitions while an SFTM dock receiver is active. SFTQ (including HDMI disconnection on the dock) restores the panel; reconnect behavior is undergoing hardware validation.
 
 
 ## Release validation and known limits
 
-The 2.0.0 package includes all **19 patches**, the module, manager, overlay
-and upstream v0.7.23 launcher/donor. Network transmission is absent; no AM
-DVR patches are bundled. Preserve an existing config when updating and reboot
-after replacing the module. Never enable SysDVR and Frame Tap USB together.
+This source now uses one integration patch on v0.7.26. The old patch files have
+been removed from the working tree; their history remains in Git. Published
+2.0.0 archives are still based on v0.7.23 and are not rebuilt by this change.
+Preserve config.ini and reboot after updating the Switch files. Never enable
+SysDVR and Frame Tap USB together.
 
-Only firmware **22.5.0** was tested for this project build. The owner checked
-The Witcher 3 (including loading narration) and Persona 5 Royal including
-the third semester without observed problems. Menu/game handoffs may pause
-briefly. Ultrahand can require a second opening after starting a game.
+Only HOS **22.5.0** on Switch Lite has been checked for this project build.
+On the 0.7.26 candidate the owner confirmed Witcher loading/game audio and
+Controllers, Album and MyPage audio; HOME720p60 and Witcher720p30 were logged.
+Persona1080p30 and all profiles still need a fresh retest. The preceding 2.0.0
+build was also tested in Persona5Royal's third semester; this is not a new
+0.7.26 validation claim. Reconnect/focus and HDMI backlight changes are pending
+retest. Menu/game handoffs can pause. Only after a Switch reboot, Ultrahand can
+require one open/close cycle before subsequent openings work normally.
 See [known issues](../../docs/KNOWN-ISSUES.md) and
 [audio/performance validation](../../docs/AUDIO-VALIDATION.md).
-
-### Changes after the published 2.0.0 package
-
-The current source series contains **21 patches**. Patches 0020 and 0021 add
-MyPage audio and skip unnecessary settling on size-only restarts respectively.
-Both were tested on Switch Lite, HOS 22.5.0. The published 2.0.0 archives
-remain the original 19-patch build; these additions require rebuilding the module.
-Other menu/game handoff pauses remain possible.

@@ -1,5 +1,8 @@
 # sysdvr-lite 2.0.0
 
+> Current Switch source: **v0.7.26 + one integration patch** in [frame-tap/switch](frame-tap/switch/README.md), with hardware validation in progress. The published 2.0.0 downloads below remain based on v0.7.23.
+
+
 [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
 
 A USB-to-HDMI streaming dock for Nintendo Switch / Switch Lite, built for the **Orange Pi Zero 2W (Allwinner H618)** with Armbian / Debian 13 arm64. No desktop, PC viewer or capture card is needed during use.
@@ -115,7 +118,7 @@ Known limits:
 
 - This project build has been tested **only on Switch firmware 22.5.0**.
 - Menu ↔ game transitions can briefly pause the picture and sound.
-- Ultrahand may appear on HDMI only after closing and opening it a second time after launching a game; later openings usually work normally.
+- After a Switch reboot, the first Ultrahand opening may not appear on HDMI. Open and close it once; subsequent openings work normally for the rest of that boot session (owner observation).
 - Fast host-client restarts may need automatic retries to resynchronize. A fresh physical SysDVR auto-selection test in the combined manager remains deferred; its original runtime/tests are preserved.
 - These tests do not guarantee every title, system applet, audio layout or firmware. See [known issues](docs/KNOWN-ISSUES.md).
 

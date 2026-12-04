@@ -19,17 +19,18 @@ Rapid dock-client restarts can require automatic retries to regain SFTR
 framing. Normal steady streaming is separate from this startup limitation.
 
 
-## Ultrahand may require a second opening
+## Ultrahand first opening after a Switch reboot
 
 - **Status:** open; deferred by the project owner on 2026-12-01.
 - **Affected path:** Frame Tap capture of Ultrahand/Tesla overlays.
-- **Symptom:** after launching a game, the first overlay opening may not appear
-  on HDMI. Closing and reopening it usually restores capture; later openings
-  work normally.
+- **Symptom (owner clarification, 2026-12-04):** this occurs only after a
+  Switch reboot. The first Ultrahand opening may not appear on HDMI. After
+  one open/close cycle, subsequent openings work normally for the rest of
+  that boot session; it is not reported on every game launch.
 - **Cause under investigation:** an overlay display session created before
   Frame Tap starts bypasses interception of its presentation events.
-- **Workaround:** close and reopen the overlay, or switch to another overlay
-  and back.
+- **Workaround:** after each Switch reboot, open and close Ultrahand once,
+  then open it again when needed.
 
 The experimental buffer-content detection was reverted: it could leave a frozen
 overlay after closing and produce corrupted pixels. It is not part of the
@@ -61,3 +62,16 @@ are retained.
   title, recording restriction, audio layout or longer session.
 - Keep AM DVR patches disabled; the loading crash described above is separate.
   Frame Tap captures audio itself, not from the SysDVR sysmodule.
+
+## Game audio after connecting to an already running game
+
+- **Status:** investigating, reported 2026-12-04 on the 0.7.26 candidate.
+- Launching Witcher 3 without the dock, connecting in HOME, then returning to
+  the game can leave game audio missing even while video works. The owner
+  also recalls a similar case in Persona 5 Royal's third semester.
+- Retail audout sessions opened while no viewer is present currently bypass
+  interception. Existing sessions cannot be intercepted retroactively; the affected
+  boot log has no game audout opening/PCM feed whereas the previous working
+  boot does. A candidate keeps the proxy available while Stream and Game audio
+  are enabled, but reads PCM only during capture. Hardware retest and overhead
+  checks are pending; other recorder/handoff causes are not ruled out.

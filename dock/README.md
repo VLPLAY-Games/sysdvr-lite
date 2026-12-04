@@ -75,5 +75,5 @@ the steady video path; no extra frame queue is added. Older kernels without
 CLOSEFB fall back to RMFB and may show a brief transition.
 
 Release coverage: only Switch firmware **22.5.0** was tested. Menu/game handoffs
-can pause briefly; Ultrahand may need a second initial opening. See
+can pause briefly; after a Switch reboot, Ultrahand may need one open/close cycle before capture works normally. See
 [known issues](../docs/KNOWN-ISSUES.md) and [latest measurements](../docs/AUDIO-VALIDATION.md).

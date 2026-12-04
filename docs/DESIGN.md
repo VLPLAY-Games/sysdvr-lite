@@ -70,7 +70,7 @@ A static localized waiting worker owns the display when no stream is active.
 See [services and handoffs](../dock/README.md) and
 [Frame Tap protocol/source metadata](../frame-tap/SOURCE-METADATA.md).
 
-The Switch package applies 19 patches to upstream v0.7.23. Its USB-only
+The current Switch source applies one integration patch to upstream v0.7.26; published 2.0.0 assets retain the earlier v0.7.23 build. Its USB-only
 profiles are 720p30/720p60/1080p30; HOME uses a separate native720p60 cap.
 Direct fallback audio uses whole-frame reads and bounds on sample allocations,
 ignores unused descriptor fields, mixes concurrent sources in the existing
@@ -79,5 +79,5 @@ ring and includes the observed narrator channel in stereo. USB volume is
 
 This project build was tested only on firmware22.5.0. The Witcher3 and Persona5
 Royal including the third semester were checked without observed problems.
-Menu/game handoffs can pause; Ultrahand may need a second initial opening.
+Menu/game handoffs can pause; after a Switch reboot, Ultrahand may need one open/close cycle before capture works normally.
 See [known issues](KNOWN-ISSUES.md) and [measured validation](AUDIO-VALIDATION.md).
