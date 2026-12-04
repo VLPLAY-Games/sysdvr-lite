@@ -2,7 +2,7 @@
 
 Pinned upstream: TomasUribe/switch-frame-tap v0.7.23,
 `a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4`, GPL-2.0.
-Apply patches 0001 through 0019 in order. This is a dock-specific Switch
+Apply patches 0001 through 0021 in order. This is a dock-specific Switch
 module/app/overlay build, not an upstream Frame Tap release.
 
 ## Profiles
@@ -88,3 +88,11 @@ the third semester without observed problems. Menu/game handoffs may pause
 briefly. Ultrahand can require a second opening after starting a game.
 See [known issues](../../docs/KNOWN-ISSUES.md) and
 [audio/performance validation](../../docs/AUDIO-VALIDATION.md).
+
+### Changes after the published 2.0.0 package
+
+The current source series contains **21 patches**. Patches 0020 and 0021 add
+MyPage audio and skip unnecessary settling on size-only restarts respectively.
+Both were tested on Switch Lite, HOS 22.5.0. The published 2.0.0 archives
+remain the original 19-patch build; these additions require rebuilding the module.
+Other menu/game handoff pauses remain possible.

@@ -6,7 +6,7 @@ Upstream GPL-2.0 LICENSE and NOTICE apply. These are the sysdvr-lite 2.0.0 conso
 based on upstream v0.7.23; they are not an upstream Frame Tap release. Patch 0001 alone adds only source metadata.
 
 Base console build: **0.7.23-dock-usb-profile1**. Apply
-0001 through 0019 in order. Patch 0005 adds the three capture profiles,
+0001 through 0021 in order. Patch 0005 adds the three capture profiles,
 USB-only module/app/overlay and removes online extras/updating. See
 `USB-ONLY-PROFILES.md` for behavior, migration and build/test details.
 The individual source1/source2/source3/source4 descriptions below record
@@ -202,3 +202,11 @@ Clean-module hardware measurements and test limits: [audio validation](../../doc
 Release coverage: this modified build was tested **only on firmware 22.5.0**.
 Menu/game handoffs can pause briefly and Ultrahand may need a second initial
 opening. [Known issues](../../docs/KNOWN-ISSUES.md).
+
+### Changes after the published 2.0.0 package
+
+The current source series contains **21 patches**. Patches 0020 and 0021 add
+MyPage audio and skip unnecessary settling on size-only restarts respectively.
+Both were tested on Switch Lite, HOS 22.5.0. The published 2.0.0 archives
+remain the original 19-patch build; these additions require rebuilding the module.
+Other menu/game handoff pauses remain possible.

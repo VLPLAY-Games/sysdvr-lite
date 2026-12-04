@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- Capture MyPage audio alongside the other system applet audio sources (patch 0020).
+- Backport upstream size-only restart optimization: skip the buffer-settle wait when picture size changes within the same buffer generation; retain it for rebuilt buffers (patch 0021, upstream 9cae486).
+- Both changes were tested on Switch Lite, HOS 22.5.0, in the downstream USB build. This does not remove all menu/game transition pauses.
+
+
 ## 2.0.0 (2026-12-02)
 
 ### Features
