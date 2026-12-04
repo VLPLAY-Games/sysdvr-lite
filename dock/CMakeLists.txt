@@ -6,6 +6,10 @@ add_compile_options(-Wall -Wextra -Werror)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(USB REQUIRED IMPORTED_TARGET libusb-1.0)
 set(SFT ${CMAKE_CURRENT_SOURCE_DIR}/../frame-tap)
+# Board-specific builds can substitute a decoder without changing the OPi path.
+if(NOT SFT_DECODER_SOURCE)
+  set(SFT_DECODER_SOURCE ${SFT}/src/decoder_cedrus.c)
+endif()
 add_library(sft-protocol STATIC ${SFT}/src/sft_proto.c)
 target_include_directories(sft-protocol PUBLIC ${SFT}/src)
 add_executable(sft-protocol-test ${SFT}/tests/protocol_test.c)
@@ -15,15 +19,15 @@ add_executable(frame-tap-probe ${SFT}/src/probe.c)
 target_link_libraries(frame-tap-probe PRIVATE sft-protocol PkgConfig::USB)
 enable_testing()
 add_test(NAME sft-protocol COMMAND sft-protocol-test)
-# Diagnostic Cedrus path is independently adapted; no source from ../src is compiled.
-add_executable(frame-tap-decode ${SFT}/src/decode_probe.c ${SFT}/src/decoder_cedrus.c ${SFT}/src/h264_parse.c)
+# Diagnostic hardware path is independently adapted; no source from ../src is compiled.
+add_executable(frame-tap-decode ${SFT}/src/decode_probe.c ${SFT_DECODER_SOURCE} ${SFT}/src/h264_parse.c)
 target_link_libraries(frame-tap-decode PRIVATE sft-protocol)
 target_compile_options(frame-tap-decode PRIVATE -Wno-unused-parameter)
 pkg_check_modules(DISPLAY REQUIRED IMPORTED_TARGET libdrm egl glesv2 gbm)
 pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
 find_package(Threads REQUIRED)
 add_executable(frame-tap-video
-  ${SFT}/src/live.c ${SFT}/src/decoder_cedrus.c ${SFT}/src/h264_parse.c
+  ${SFT}/src/live.c ${SFT_DECODER_SOURCE} ${SFT}/src/h264_parse.c
   ${SFT}/src/sink_drm.c ${SFT}/src/font.c ${SFT}/src/hdmi_audio.c
   ${SFT}/src/hdmi_warning.c ${SFT}/src/waiting_screen.c ${SFT}/src/ui_language.c
   ${SFT}/src/status_led.c ${SFT}/src/audio_alsa.c ${SFT}/src/dock_notify.c)

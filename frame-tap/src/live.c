@@ -18,6 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+static const char *audio_device(void) {
+    const char *value=getenv("SYSDVR_AUDIO_DEVICE");
+    return value && *value ? value : "plughw:CARD=HDMI,DEV=0";
+}
 static volatile sig_atomic_t interrupted;
 static void on_signal(int n) { (void)n; interrupted=1; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
@@ -64,7 +68,7 @@ static void decoded(void *ctx,const frame *f) {
 static void *video_thread(void *ctx) {
     session *s=ctx;
     s->screen=sink_drm_new(NULL,1920,1080,1);
-    decoder_opts opts={.device="/dev/video0"};
+    decoder_opts opts={.device=getenv("SYSDVR_VIDEO_DEVICE")};
     if(s->screen && s->screen->warmup)s->screen->warmup(s->screen);
     s->dec=decoder_v4l2_new(&opts);
     if(!s->screen || !s->dec || !s->screen->video_ready(s->screen)) { atomic_store(&s->failed,1); atomic_store(&s->stop,1); }
@@ -85,7 +89,7 @@ static void *video_thread(void *ctx) {
                 if(last ? now()-last>1.5 : now()-startup>3.0) {
                     unsigned reason=atomic_load(&s->status_reason);
                     status_led_waiting();
-                    s->screen->waiting(s->screen,"v4l2","plughw:CARD=HDMI,DEV=0",reason==10?2:3);
+                    s->screen->waiting(s->screen,"v4l2",audio_device(),reason==10?2:3);
                     waiting=1;
                 }
                 pthread_mutex_lock(&s->lock);
@@ -138,7 +142,7 @@ static int pcm_accepted(void *ctx,size_t bytes) {
 }
 static void *audio_thread(void *ctx) {
     session *s=ctx;
-    void *out=audio_open("plughw:CARD=HDMI,DEV=0");
+    void *out=audio_open(audio_device());
     if(!out){atomic_store(&s->failed,1);atomic_store(&s->stop,1);return NULL;}
     uint8_t work[8192];unsigned playback_generation=0,fade_position=SFT_FADE_FRAMES;
     while(!atomic_load(&s->stop)) {

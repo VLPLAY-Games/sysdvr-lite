@@ -18,9 +18,9 @@ static int packet(void *ctx,const sft_header *h,const uint8_t *p) {
     return s->dec->decode(s->dec,p,h->length,h->sequence);
 }
 int main(int argc,char **argv) {
-    if(argc!=2) { fprintf(stderr,"usage: %s capture.sftr (Cedrus validation, no HDMI/audio)\n",argv[0]); return 2; }
+    if(argc!=2) { fprintf(stderr,"usage: %s capture.sftr (hardware decoder validation, no HDMI/audio)\n",argv[0]); return 2; }
     FILE *in=fopen(argv[1],"rb"); if(!in){perror(argv[1]);return 1;}
-    session s={0}; decoder_opts opts={.device="/dev/video0"};
+    session s={0}; decoder_opts opts={.device=getenv("SYSDVR_VIDEO_DEVICE")};
     s.dec=decoder_v4l2_new(&opts);
     if(!s.dec){fclose(in);return 1;}
     s.dec->cb=decoded; s.dec->cb_ctx=&s;

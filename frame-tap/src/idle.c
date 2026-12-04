@@ -14,6 +14,10 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <time.h>
+static const char *audio_device(void) {
+    const char *value=getenv("SYSDVR_AUDIO_DEVICE");
+    return value && *value ? value : "plughw:CARD=HDMI,DEV=0";
+}
 static volatile sig_atomic_t stop;
 static void interrupted(int signal_number) { (void)signal_number; stop=1; }
 /* Seed fbdev's fallback scanout before workers acquire DRM. KD_GRAPHICS in
@@ -34,7 +38,7 @@ static int console_background(void) {
     if(pixels==MAP_FAILED)goto done;
     hdmi_audio_enable(1);
     waiting_screen_draw(pixels,(int)var.xres,(int)var.yres,fix.line_length,
-                        "v4l2","plughw:CARD=HDMI,DEV=0",0,0,hdmi_audio_warning(),SYSDVR_VERSION);
+                        "v4l2",audio_device(),0,0,hdmi_audio_warning(),SYSDVR_VERSION);
     munmap(pixels,bytes);
     fprintf(stderr,"waiting: console fallback prepared %ux%u\n",var.xres,var.yres);
     result=0;
@@ -51,7 +55,7 @@ int main(int argc,char **argv) {
         status_led_waiting();
         if(!screen)screen=sink_drm_new(NULL,1920,1080,1);
         if(screen && !screen->present(screen)){screen->close(screen);free(screen);screen=NULL;}
-        if(screen)screen->waiting(screen,"v4l2","plughw:CARD=HDMI,DEV=0",0);
+        if(screen)screen->waiting(screen,"v4l2",audio_device(),0);
         struct timespec delay={screen?0:1,screen?500000000:0};nanosleep(&delay,NULL);
     }
     if(screen){screen->close(screen);free(screen);}return 0;

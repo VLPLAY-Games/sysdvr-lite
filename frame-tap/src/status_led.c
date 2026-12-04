@@ -104,6 +104,9 @@ static void status_led_stop(void)
 
 void status_led_start(void)
 {
+    const char *override = getenv("SYSDVR_LED_PATH");
+    if (override && !strcmp(override, "none")) return;
+    if (override && *override) led_dir = override;
     char path[512], line[4096];
     snprintf(path, sizeof path, "%s/trigger", led_dir);
     FILE *f = fopen(path, "r");

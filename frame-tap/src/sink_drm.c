@@ -779,6 +779,7 @@ static void cls(sink *s)
 
 sink *sink_drm_new(const char *dev, int vw, int vh, int scale)
 {
+    if (!dev) dev = getenv("SYSDVR_DRM_DEVICE");
     static int tries;                                   /* called again until a display shows up: complain only once */
     int quiet = tries++ > 0;
     drm *d = calloc(1, sizeof *d);

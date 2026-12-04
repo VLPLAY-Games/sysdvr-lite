@@ -169,7 +169,7 @@ class DisplayLifetime:
     def __init__(self):
         self.fd = None
         try:
-            self.fd = os.open("/dev/dri/card0", os.O_RDWR | os.O_CLOEXEC)
+            self.fd = os.open(os.environ.get("SYSDVR_DRM_DEVICE", "/dev/dri/card0"), os.O_RDWR | os.O_CLOEXEC)
             try:
                 fcntl.ioctl(self.fd, 0x641F, 0)  # DRM_IOCTL_DROP_MASTER
             except OSError as error:

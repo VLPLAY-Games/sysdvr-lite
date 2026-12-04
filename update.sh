@@ -11,6 +11,11 @@
 #        sudo ./update.sh --language en|ru  (change interface language only, no download or rebuild)
 #   --no-pull  rebuild the current checkout only          --build  build from source even if installed with --binary
 set -euo pipefail
+# A Pi uses a different decoder/build entry point; never replace it with OPi binaries.
+if [ -f /etc/sysdvr-rpi-zero-2w ]; then
+    echo 'Raspberry Pi installation: use platforms/rpi-zero-2w/update.sh in its checkout.' >&2
+    exit 1
+fi
 
 INTERFACE_LANGUAGE=""
 UPDATE_OPTIONS=0

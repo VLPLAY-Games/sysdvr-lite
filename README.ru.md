@@ -1,5 +1,8 @@
 # sysdvr-lite 2.0.0
 
+> **Экспериментальная ветка Raspberry Pi Zero 2 W:** отдельные [инструкция и ограничения порта](platforms/rpi-zero-2w/README.md). Проверки на плате ещё не было; обычный установщик и релизные бинарники ниже предназначены для Orange Pi.
+
+
 [English](README.md) · [История изменений](CHANGELOG.md)
 
 USB → HDMI док для Nintendo Switch / Switch Lite на **Orange Pi Zero 2W (Allwinner H618)** с Armbian / Debian 13 arm64. Для работы не нужны компьютер, графическая оболочка или карта захвата.

@@ -1,5 +1,8 @@
 # sysdvr-lite 2.0.0
 
+> **Experimental Raspberry Pi Zero 2 W branch:** use the separate [Pi port instructions](platforms/rpi-zero-2w/README.md). Hardware validation is pending; the standard installer and release binaries below target Orange Pi.
+
+
 [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
 
 A USB-to-HDMI streaming dock for Nintendo Switch / Switch Lite, built for the **Orange Pi Zero 2W (Allwinner H618)** with Armbian / Debian 13 arm64. No desktop, PC viewer or capture card is needed during use.

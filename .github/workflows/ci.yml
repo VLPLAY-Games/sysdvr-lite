@@ -39,6 +39,13 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
 
+      - name: Build experimental Raspberry Pi backend (compile only)
+        run: |
+          cmake -S platforms/rpi-zero-2w -B build/rpi -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/rpi --parallel 2
+          ctest --test-dir build/rpi --output-on-failure
+          bash -n platforms/rpi-zero-2w/install.sh platforms/rpi-zero-2w/update.sh
+
       - name: HDMI audio detection and warning timers
         run: ./build/hdmi-audio-test
 
