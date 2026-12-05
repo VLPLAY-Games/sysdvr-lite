@@ -199,6 +199,10 @@ static int decode(decoder *d,const uint8_t *data,size_t size,uint64_t ts) {
     int shown=0,index=-1;
     double deadline=monotonic()+1.0;
     while(index<0) {
+        /* Feed firmware before rendering a previous decoded picture: the
+         * synchronous sink can take most of a frame interval on VC4. */
+        for(unsigned i=0;i<b->out_count;i++)if(!b->out[i].busy){index=(int)i;break;}
+        if(index>=0)break;
         if(drain(d,&shown)<0)return -1;
         for(unsigned i=0;i<b->out_count;i++)if(!b->out[i].busy){index=(int)i;break;}
         if(index>=0)break;

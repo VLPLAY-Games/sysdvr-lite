@@ -23,7 +23,7 @@ this port does not install or depend on that migration.
 Initial test targets: **720p30 and 1080p30**. 720p60 (including our HOME60 mode)
 is an **unvalidated target**, not promised by the 1080p30 product specification.
 1080p60 streaming is outside this port's target. Do not infer latency from pixels
-per second or compare measured OPi latency directly with this untested port.
+per second or compare measured OPi latency directly with this experimental port without a controlled comparison.
 
 ## Implementation
 
@@ -34,8 +34,8 @@ per second or compare measured OPi latency directly with this untested port.
 - Negotiates single-memory-plane **linear NV12**, MMAP queues, exports CAPTURE
   buffers as DMA-BUF. Existing EGL/GLES conversion and DRM presentation are reused.
   This is hardware decode + GPU conversion, **not direct YUV-plane scanout**.
-  If export/import is unavailable the existing CPU conversion fallback can be
-  used; acceptable performance of that fallback is not established.
+  Frame Tap rejects failed GPU import/rendering rather than silently using
+  software conversion. No CPU-conversion performance is promised.
 - CAPTURE is requeued after the synchronous sink callback completes. Output
   timestamps are preserved. Queue waits are bounded to let firmware receive
   multiple AUs during startup; the 20 ms limit is not a mandatory delay per frame.
@@ -55,7 +55,7 @@ this is not a general media player. Unexpected in-band geometry/source changes
 fail the worker for controlled recovery; the normal Frame Tap resolution change
 reopens the decoder at an IDR. **These paths still need hardware validation.**
 
-## Installation on the Pi (when ready to test)
+## Experimental installation on the Pi
 
 Use **Raspberry Pi OS Lite 64-bit**, with the Raspberry Pi kernel and firmware
 providing `bcm2835-codec`, vc4 KMS, Mesa EGL/GLES/GBM and HDMI ALSA. No desktop
@@ -188,6 +188,44 @@ this stock baseline; a clock increase cannot be assumed to fix buffering or
 uneven pacing. See the official
 [frequency controls](https://www.raspberrypi.com/documentation/computers/config_txt.html#overclocking-options).
 
+## Decoder scheduling follow-up (2026-12-05)
+
+A subsequent experimental decoder scheduling change queues the next compressed
+AU before draining/rendering older decoded pictures. On the same 1080p30 stream,
+warmed 150-flip windows fell from roughly 35–50 intervals over 42 ms to usually
+1–5 (one window: 9). Average presentation remained about 30 FPS; arrival-to-vblank
+window means remained around 72–75 ms. This improves pacing, not overall latency.
+All four native checks passed, with no throttling (60.7 °C observed). One initial
+worker exited before receiving any media and was automatically restarted; the
+following worker ran continuously throughout the measurement. Startup recovery
+and longer audio stability still need separate validation.
+
+The experimental direct NV12 scanout path was not validated: Switch stopped
+responding around the client restart, and the experimental worker received no
+media packets. This does not establish a cause. The experiment was removed from
+the active source/build; the GPU path with improved decoder scheduling was
+restored and the console rebooted. Direct scanout remains future work.
+
+After rebooting Switch and restoring the improved GPU build, a 61.2-second
+recovery observation kept the same worker PID with zero restarts. Input stayed
+1920x1080, video windows were 29.65–30.01 FPS; temperature was 55.3–59.1 °C,
+with no throttling observed. Latency windows were mostly 60.6–70.7 ms, with two
+87–89 ms windows and a 147.4 ms maximum. Cadence still varied (10–32 long gaps
+per 150 flips), so the earlier 1–5 result is not reproducible as a general bound.
+No emergency audio timeline events were logged inside the observation window;
+this is not a complete count of ALSA underruns. A native rebuild/check ran near
+the end, so these figures are a recovery check, not a clean performance benchmark.
+
+A further clean 61.1-second observation (no build or tests in parallel) kept the
+same worker with zero restarts. Video intervals were 29.96–30.02 FPS, CPU usage
+was 8.0% of one core, temperature 58.0–60.1 °C, and throttling flags remained zero.
+CMA free was 39.6 MiB at both endpoints. Logged latency window means averaged
+68.6 ms including the first boundary window (which overlaps the observation
+start), with a 151.5 ms maximum. Excluding that boundary window, complete windows
+averaged **67.95 ms**, with a **100.86 ms maximum**. Most cadence windows had 1–4 intervals over 42 ms per 150 flips, versus 14 in
+the first boundary window. No emergency audio timeline or USB errors were logged
+inside this observation; cumulative ALSA underruns are not exposed until exit.
+
 ## Earlier host validation
 
 Prepared and compiled on an **x86-64 Linux host**, not a Raspberry Pi. The module
@@ -196,15 +234,16 @@ PCM queue, coordinator, boot configuration editing and device-name discovery.
 They do **not** validate bcm2835 ioctl/firmware behavior, ARM hardware execution,
 DMA-BUF import, sound, memory consumption, stability or latency.
 
-Pending on a real Pi:
+Still pending on hardware after the initial Frame Tap 720p30/1080p30 tests:
 
-1. Boot with and without HDMI; decoder/card discovery; waiting screen and language.
-2. SysDVR 720p30 and Frame Tap 720p30, then Persona/Witcher 1080p30 as appropriate.
-3. HOME60 separately, without claiming support from the 1080p30 specification.
-4. Profile changes, HOME/dialog/Album/Controllers/MyPage and game-return audio.
-5. USB/HDMI unplug/replug; watchdog and recovery; no competing DRM owners.
-6. Minute latency/audio tests, then sustained run: CMA/RAM/firmware memory,
-   undervoltage/throttling, CPU and whether DMA-BUF/GLES is actually active.
+1. SysDVR 720p30 through the Pi backend and automatic protocol selection.
+2. HOME60, profile changes and HOME/dialog/Album/Controllers/MyPage transitions.
+3. Boot with HDMI absent and USB/HDMI unplug/replug, watchdog and recovery.
+4. Sustained audio/video runs with cumulative ALSA error counts and CMA/RAM margin.
+5. Further frame-pacing/latency optimization and controlled comparisons with OPi.
+
+The observed stock-clock 1080p30 pipeline is usable for further testing, but is
+not a supported release target or a latency-equivalent replacement for OPi.
 
 ## Primary sources checked 2026-12-04
 

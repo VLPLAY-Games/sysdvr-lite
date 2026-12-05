@@ -1,7 +1,16 @@
 # sysdvr-lite 2.0.0
 
-> **Experimental Raspberry Pi Zero 2 W branch:** use the separate [Pi port instructions](platforms/rpi-zero-2w/README.md). Hardware validation is pending; the standard installer and release binaries below target Orange Pi.
+> **Experimental Raspberry Pi Zero 2 W branch:** use the separate [Pi port instructions](platforms/rpi-zero-2w/README.md). Frame Tap 720p30 and 1080p30 have been tested on hardware; latency and transition/stability work remain experimental. The standard installer and release binaries below target Orange Pi.
 
+
+**Pi branch status (2026-12-05):** hardware H.264 decoding, GPU conversion, HDMI
+video/audio and the waiting screen are working. The latest clean 1080p30 run
+sustained 29.96–30.02 FPS with no client restarts; complete latency windows
+averaged about **68 ms** from packet arrival to KMS vblank (maximum **101 ms**).
+These are dock-side measurements, not end-to-end latency. Pacing is improved but
+still uneven; SysDVR on Pi, reconnects, system transitions and long audio runs
+need further validation. See [Pi results and installation](platforms/rpi-zero-2w/README.md).
+The Orange Pi measurements later in this document do not describe Raspberry Pi.
 
 [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
 
