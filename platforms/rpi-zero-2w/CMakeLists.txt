@@ -6,6 +6,11 @@ set(ROOT ${CMAKE_CURRENT_LIST_DIR}/../..)
 set(SFT_DECODER_SOURCE ${CMAKE_CURRENT_LIST_DIR}/decoder_bcm2835.c)
 # Separate entry point: the frozen Orange Pi / SysDVR build remains untouched.
 add_subdirectory(${ROOT}/dock dock)
+# Keep each libusb read within one usbfs URB on the Pi's DWC2 host.
+foreach(client frame-tap-video frame-tap-probe)
+  target_compile_definitions(${client} PRIVATE SFT_USB_READ_SIZE=16384)
+endforeach()
+target_compile_definitions(frame-tap-video PRIVATE SFT_STATEFUL_DECODER)
 add_executable(sysdvr-lite
   ${ROOT}/src/main.c ${ROOT}/src/proto.c ${ROOT}/src/transport_usb.c
   ${ROOT}/src/transport_file.c ${ROOT}/src/queue.c ${ROOT}/src/decoder_null.c

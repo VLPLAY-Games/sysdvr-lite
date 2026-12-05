@@ -99,6 +99,49 @@ static int configure(bcm *b) {
         b->width,b->height,b->stride,b->cap_count,b->cap[0].dmafd>=0?"yes":"no (CPU conversion fallback)");
     return 0;
 }
+/* Firmware may discover aligned geometry/reference requirements only after
+ * the first SPS. Rebuild CAPTURE without discarding queued compressed input. */
+static int capture_changed(bcm *b) {
+    struct v4l2_format f={.type=V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE};
+    if(call(b->fd,VIDIOC_G_FMT,&f)<0)return -1;
+    unsigned w=f.fmt.pix_mp.width,h=f.fmt.pix_mp.height;
+    unsigned stride=f.fmt.pix_mp.plane_fmt[0].bytesperline;
+    if(f.fmt.pix_mp.pixelformat!=V4L2_PIX_FMT_NV12 || f.fmt.pix_mp.num_planes!=1 ||
+       w<(unsigned)b->sps.width || h<(unsigned)b->sps.height || w>1920 || h>1088 || stride<w)return -1;
+    int type=V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    if(b->cap_stream && call(b->fd,VIDIOC_STREAMOFF,&type)<0)return -1;
+    b->cap_stream=0;
+    for(unsigned i=0;i<b->cap_count;i++) {
+        if(b->cap[i].dmafd>=0)close(b->cap[i].dmafd);
+        if(b->cap[i].ptr && b->cap[i].ptr!=MAP_FAILED)munmap(b->cap[i].ptr,b->cap[i].size);
+        b->cap[i]=(buffer){.dmafd=-1};
+    }
+    b->cap_count=0;
+    struct v4l2_requestbuffers release={.type=type,.memory=V4L2_MEMORY_MMAP,.count=0};
+    if(call(b->fd,VIDIOC_REQBUFS,&release)<0)return -1;
+    b->width=(int)w;b->height=(int)h;b->stride=(int)stride;
+    struct v4l2_control minimum={.id=V4L2_CID_MIN_BUFFERS_FOR_CAPTURE};
+    unsigned count=8;
+    if(!call(b->fd,VIDIOC_G_CTRL,&minimum) && minimum.value>6)count=(unsigned)minimum.value+2;
+    if(count>CAPTURES || allocate(b,type,b->cap,count,CAPTURES,&b->cap_count)<0)return -1;
+    for(unsigned i=0;i<b->cap_count;i++)
+        if(b->cap[i].size<(size_t)b->stride*b->height*3/2)return -1;
+    if(call(b->fd,VIDIOC_STREAMON,&type)<0)return -1;
+    b->cap_stream=1;
+    fprintf(stderr,"bcm2835: capture renegotiated %dx%d stride=%d buffers=%u\n",b->width,b->height,b->stride,b->cap_count);
+    return 0;
+}
+static int events(bcm *b) {
+    for(;;) {
+        struct v4l2_event event={0};
+        if(call(b->fd,VIDIOC_DQEVENT,&event)<0) {
+            /* Empty nonblocking event queue uses ENOENT, unlike DQBUF. */
+            if(errno==ENOENT || errno==EAGAIN)return 0;
+            perror("bcm2835 DQEVENT");return -1;
+        }
+        if(event.type==V4L2_EVENT_SOURCE_CHANGE && capture_changed(b)<0)return -1;
+    }
+}
 static void inspect(void *ctx,const uint8_t *nal,size_t size) {
     bcm *b=ctx;if(!size)return;
     unsigned type=nal[0]&31;
@@ -115,21 +158,22 @@ static void inspect(void *ctx,const uint8_t *nal,size_t size) {
  */
 static int drain(decoder *d,int *shown) {
     bcm *b=d->priv;
+    if(events(b)<0)return -1;
     for(;;) {
         struct v4l2_plane planes[VIDEO_MAX_PLANES]={0};
         struct v4l2_buffer v={.type=V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
             .memory=V4L2_MEMORY_MMAP,.length=VIDEO_MAX_PLANES,.m.planes=planes};
-        if(call(b->fd,VIDIOC_DQBUF,&v)<0) {if(errno==EAGAIN)break;return -1;}
-        if(v.index>=b->out_count || (v.flags&V4L2_BUF_FLAG_ERROR))return -1;
+        if(call(b->fd,VIDIOC_DQBUF,&v)<0) {if(errno==EAGAIN)break;perror("bcm2835 output DQBUF");return -1;}
+        if(v.index>=b->out_count || (v.flags&V4L2_BUF_FLAG_ERROR)){fprintf(stderr,"bcm2835 output index=%u flags=%#x\n",v.index,v.flags);return -1;}
         b->out[v.index].busy=0;
     }
     for(;;) {
         struct v4l2_plane planes[VIDEO_MAX_PLANES]={0};
         struct v4l2_buffer v={.type=V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
             .memory=V4L2_MEMORY_MMAP,.length=VIDEO_MAX_PLANES,.m.planes=planes};
-        if(call(b->fd,VIDIOC_DQBUF,&v)<0) {if(errno==EAGAIN)break;return -1;}
+        if(call(b->fd,VIDIOC_DQBUF,&v)<0) {if(errno==EAGAIN || errno==EPIPE)break;perror("bcm2835 capture DQBUF");return -1;}
         if(v.index>=b->cap_count || v.length!=1 || planes[0].data_offset ||
-           planes[0].bytesused>b->cap[v.index].size || (v.flags&V4L2_BUF_FLAG_ERROR))return -1;
+           planes[0].bytesused>b->cap[v.index].size || (v.flags&V4L2_BUF_FLAG_ERROR)){fprintf(stderr,"bcm2835 capture index=%u planes=%u offset=%u used=%u flags=%#x\n",v.index,v.length,planes[0].data_offset,planes[0].bytesused,v.flags);return -1;}
         if(planes[0].bytesused) {
             frame f={.width=b->width,.height=b->height,.fmt=PIX_NV12,.stride={b->stride,b->stride,0},
                 .dmabuf_fd=b->cap[v.index].dmafd,.buf_id=(int)v.index,.uncached=1,
@@ -137,28 +181,20 @@ static int drain(decoder *d,int *shown) {
             f.data[0]=b->cap[v.index].ptr;f.data[1]=f.data[0]+(size_t)b->stride*b->height;
 #ifndef RPI_LEGACY
             f.visible_width=b->sps.width;f.visible_height=b->sps.height;
+            f.recv_ns=f.ts*1000;
 #endif
             if(d->cb)d->cb(d->cb_ctx,&f);
             ++*shown;
         }
         if(queue_capture(b,v.index)<0)return -1;
     }
-    for(;;) {
-        struct v4l2_event event={0};
-        if(call(b->fd,VIDIOC_DQEVENT,&event)<0) {if(errno==EAGAIN || errno==EINVAL)break;return -1;}
-        if(event.type==V4L2_EVENT_SOURCE_CHANGE) {
-            struct v4l2_format f={.type=V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE};
-            if(call(b->fd,VIDIOC_G_FMT,&f)<0 || (int)f.fmt.pix_mp.width!=b->width ||
-               (int)f.fmt.pix_mp.height!=b->height)return -1;
-        }
-    }
     return 0;
 }
 static int decode(decoder *d,const uint8_t *data,size_t size,uint64_t ts) {
     bcm *b=d->priv;b->has_picture=0;
-    if(!size || size>MAX_AU || b->invalid)return -1;
+    if(!size || size>MAX_AU || b->invalid){fprintf(stderr,"bcm2835 invalid AU size=%zu invalid=%d\n",size,b->invalid);return -1;}
     h264_split_annexb(data,size,inspect,b);
-    if(b->invalid || !b->have_sps)return -1;
+    if(b->invalid || !b->have_sps){fprintf(stderr,"bcm2835 invalid SPS invalid=%d have=%d size=%zu\n",b->invalid,b->have_sps,size);return -1;}
     if(!b->configured && configure(b)<0) {perror("bcm2835 configure");return -1;}
     int shown=0,index=-1;
     double deadline=monotonic()+1.0;

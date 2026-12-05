@@ -68,7 +68,7 @@ int main(int argc, char **argv)
         claimed=1;
     }
     double start=now(), next_key=start; unsigned tries=0;
-    uint8_t data[262144];
+    uint8_t data[SFT_USB_READ_SIZE];
     while (!stop && now()-start<seconds) {
         if (dev && tries<14 && now()>=next_key) {
             unsigned char key[]="SFTKSFTM"; int sent=0;

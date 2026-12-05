@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #define SFT_HEADER_SIZE 32u
+#ifndef SFT_USB_READ_SIZE
+#define SFT_USB_READ_SIZE 262144u
+#endif
 #define SFT_MAX_PAYLOAD (4u * 1024u * 1024u)
 #define SFT_H264 2u
 #define SFT_KEY 4u

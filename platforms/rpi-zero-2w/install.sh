@@ -98,6 +98,10 @@ sysdvr_set_language /etc/default/sysdvr-lite "$LANGUAGE"
 printf '%s\n' "$HERE" > /etc/sysdvr-rpi-zero-2w
 printf '2.0.0-rpi-experimental\n' > "$PREFIX/VERSION"
 systemctl daemon-reload
+# A late tty1 getty resets KD_GRAPHICS and replaces the dock with fbcon.
+# This appliance uses SSH for administration; other virtual terminals remain available.
+systemctl disable --now getty@tty1.service
+systemctl mask getty@tty1.service
 systemctl disable sysdvr-lite.service
 systemctl enable sysdvr-dock.service
 # A first install requires the reboot to load KMS / firmware memory / host USB.

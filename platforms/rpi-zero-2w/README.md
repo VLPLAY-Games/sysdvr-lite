@@ -1,4 +1,4 @@
-# Raspberry Pi Zero 2 W port — experimental, hardware untested
+# Raspberry Pi Zero 2 W port — experimental, hardware validation in progress
 
 This branch adds a **separate board port**, not a supported 2.0.0 release target.
 It starts from sysdvr-lite `0466012` (2.0.0 plus MyPage/size-restart fixes).
@@ -86,6 +86,10 @@ or USB gadget module loading are rejected for deliberate preparation first.
 No connector sysfs writes, live modeset forcing, clock overclock, hub reset or
 Switch file modification is performed. First installation enables the service
 for the **next boot**; it does not start it against unapplied boot settings.
+The HDMI login terminal (`getty@tty1`) is disabled and masked: otherwise its late
+startup can reset graphics mode and replace the waiting screen with a console.
+Administration remains available over SSH. The fallback screen supports the
+Pi's RGB565 fbdev format as well as the OPi's 32-bit format.
 
 `gpu_mem=128` is the initial firmware budget; **CMA=128 MiB is a separate Linux
 contiguous allocation pool**. These are not the same pool. Neither value proves
@@ -131,8 +135,42 @@ Rollback: stop/disable `sysdvr-dock.service`, remove the Pi service drop-ins and
 `sysdvr-rpi-devices.service`, restore the saved config.txt if appropriate for your
 setup, remove `/etc/modules-load.d/sysdvr-rpi.conf`, `/etc/sysdvr-rpi-zero-2w`,
 then daemon-reload and reboot. Do not install OPi binaries as a Pi rollback.
+To restore the HDMI login terminal, run `sudo systemctl unmask getty@tty1.service`
+and `sudo systemctl enable --now getty@tty1.service` after stopping the dock.
 
-## Validation status
+## Initial hardware validation — 2026-12-05
+
+On a Zero 2 W Rev 1.0 with Raspberry Pi OS Lite 64-bit / kernel
+6.18.65+rpt-rpi-v8, the native build and all four CTest checks passed.
+The waiting screen survives reboot after disabling tty1 getty; RGB565 fbdev
+fallback preparation works. Frame Tap 720p video and HDMI sound were confirmed
+by the tester. A first minute in a game showed roughly 28–30 decoded/presented
+FPS without a client restart; this is not yet a latency or audio-quality pass.
+
+Hardware testing found and fixed empty V4L2 event queues returning ENOENT and
+firmware SOURCE_CHANGE requiring CAPTURE reallocation. A 100-AU local sample
+produced 98 decoded frames (the tail remained buffered) in about 0.88 seconds.
+Pi clients use 16 KiB USB reads: 256 KiB reads corrupted framing on this DWC2
+setup; a 10-second receive-only retest with 16 KiB reads completed without a
+parser error. The OPi read size remains unchanged. Pi presentation does not use
+the synchronous decoder's queued-AU skip heuristic, which discarded most
+firmware-delayed pictures during the first live test.
+
+Latency is visibly higher than OPi and remains under investigation. CMA free
+fell to approximately 3 MiB in the 720p test despite normal RAM being available;
+**128 MiB CMA has not been shown sufficient for 1080p**. No undervoltage or
+throttling was reported during these initial checks. HOME60, sustained load,
+audio stability and SysDVR have not passed hardware validation yet.
+
+A subsequent **temporary HDMI 720p60 output** test of the 720p30 game restored
+approximately 30 shown FPS, reduced GPU conversion from about 16 ms to 8–9 ms,
+and measured arrival-to-vblank window means of approximately 32–48 ms after
+startup (including spikes, not an end-to-end comparison with OPi). The tester
+reported improved responsiveness and normal sound. CMA free was about 42–45 MiB
+in that test. The 720p output override is a runtime experiment, not the default
+installer configuration and not validation of 1080p streaming.
+
+## Earlier host validation
 
 Prepared and compiled on an **x86-64 Linux host**, not a Raspberry Pi. The module
 is compiled against each client's separate frame ABI. Host checks cover protocol,

@@ -29,16 +29,32 @@ static int console_background(void) {
     struct fb_var_screeninfo var;
     int result=1;
     if(ioctl(fd,FBIOGET_FSCREENINFO,&fix)<0 || ioctl(fd,FBIOGET_VSCREENINFO,&var)<0)goto done;
-    if(var.bits_per_pixel!=32 || var.red.offset!=16 || var.green.offset!=8 || var.blue.offset!=0 ||
+    const int rgb565=var.bits_per_pixel==16 && var.red.offset==11 && var.red.length==5 &&
+                     var.green.offset==5 && var.green.length==6 && var.blue.offset==0 && var.blue.length==5;
+    const int rgb32=var.bits_per_pixel==32 && var.red.offset==16 && var.green.offset==8 && var.blue.offset==0;
+    if((!rgb32 && !rgb565) ||
        var.xres<640 || var.xres>4096 || var.yres<480 || var.yres>2160 ||
-       var.xoffset || var.yoffset || fix.line_length<var.xres*4 ||
+       var.xoffset || var.yoffset || fix.line_length<var.xres*(var.bits_per_pixel/8) ||
        (uint64_t)fix.line_length*var.yres>fix.smem_len)goto done;
     size_t bytes=(size_t)fix.line_length*var.yres;
     void *pixels=mmap(NULL,bytes,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
     if(pixels==MAP_FAILED)goto done;
+    void *render=rgb565?malloc((size_t)var.xres*var.yres*4):pixels;
+    if(!render){munmap(pixels,bytes);goto done;}
     hdmi_audio_enable(1);
-    waiting_screen_draw(pixels,(int)var.xres,(int)var.yres,fix.line_length,
+    waiting_screen_draw(render,(int)var.xres,(int)var.yres,rgb565?var.xres*4:fix.line_length,
                         "v4l2",audio_device(),0,0,hdmi_audio_warning(),SYSDVR_VERSION);
+    if(rgb565){
+        const uint32_t *src=render;
+        for(unsigned y=0;y<var.yres;y++){
+            uint16_t *dst=(uint16_t *)((unsigned char *)pixels+y*fix.line_length);
+            for(unsigned x=0;x<var.xres;x++){
+                uint32_t c=src[(size_t)y*var.xres+x];
+                dst[x]=(uint16_t)(((c>>8)&0xf800)|((c>>5)&0x07e0)|((c>>3)&0x001f));
+            }
+        }
+        free(render);
+    }
     munmap(pixels,bytes);
     fprintf(stderr,"waiting: console fallback prepared %ux%u\n",var.xres,var.yres);
     result=0;

@@ -26,7 +26,7 @@ static volatile sig_atomic_t interrupted;
 static void on_signal(int n) { (void)n; interrupted=1; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
 #define QUEUE 2
-typedef struct { sft_header h; uint8_t *data; size_t cap; } item;
+typedef struct { sft_header h; uint8_t *data; size_t cap; uint64_t recv_ns; } item;
 typedef struct {
     pthread_mutex_t lock; pthread_cond_t changed;
     item q[QUEUE]; unsigned head,count;
@@ -58,7 +58,13 @@ static void decoded(void *ctx,const frame *f) {
     pthread_mutex_lock(&s->lock);
     int newer_waiting=s->count>1;
     pthread_mutex_unlock(&s->lock);
+#ifndef SFT_STATEFUL_DECODER
     if(newer_waiting){s->skipped_present++;return;}
+#else
+    /* A queued AU is not a ready replacement for a firmware-delayed frame.
+     * Applying the synchronous decoder's skip rule here starves presentation. */
+    (void)newer_waiting;
+#endif
     frame visible=*f;
     visible.visible_width=(int)s->current.width;visible.visible_height=(int)s->current.height;
     s->screen->show(s->screen,&visible);
@@ -113,7 +119,12 @@ static void *video_thread(void *ctx) {
         }
         w=p->h.width;h=p->h.height;last_sequence=p->h.sequence;have_last=1;s->current=p->h;
         double video_start=now();
-        if(ready && s->dec->decode(s->dec,p->data,p->h.length,p->h.sequence)) {
+#ifdef SFT_STATEFUL_DECODER
+        uint64_t stamp=p->recv_ns/1000;
+#else
+        uint64_t stamp=p->h.sequence;
+#endif
+        if(ready && s->dec->decode(s->dec,p->data,p->h.length,stamp)) {
             atomic_store(&s->failed,1);atomic_store(&s->stop,1);
         }
         double video_end=now(),video_ms=(video_end-video_start)*1000;
@@ -249,7 +260,7 @@ static int packet(void *ctx,const sft_header *h,const uint8_t *data) {
     if(queue_wait_ms>s->max_reader_wait_ms)s->max_reader_wait_ms=queue_wait_ms;
     item *p=&s->q[(s->head+s->count)%QUEUE];
     if(p->cap<h->length){uint8_t *next=realloc(p->data,h->length);if(!next){pthread_mutex_unlock(&s->lock);return -1;}p->data=next;p->cap=h->length;}
-    p->h=*h;memcpy(p->data,data,h->length);s->count++;pthread_cond_broadcast(&s->changed);pthread_mutex_unlock(&s->lock);return 0;
+    p->h=*h;p->recv_ns=(uint64_t)(queue_wait_start*1e9);memcpy(p->data,data,h->length);s->count++;pthread_cond_broadcast(&s->changed);pthread_mutex_unlock(&s->lock);return 0;
 }
 int main(int argc,char **argv) {
     double seconds=30;
@@ -276,7 +287,7 @@ int main(int argc,char **argv) {
     if(libusb_claim_interface(dev,0)){fprintf(stderr,"cannot claim Frame Tap interface\n");rc=1;goto done;}claimed=1;
     double start=now(),next_key=start,last_packet=start,next_metadata=start;
     unsigned tries=0,metadata_tries=0;
-    uint8_t buf[262144];
+    uint8_t buf[SFT_USB_READ_SIZE];
     while(!interrupted && !atomic_load(&s.stop) && (continuous || now()-start<seconds)){
         dock_notify_progress(now());
         if(atomic_exchange(&s.renew_metadata,0)){metadata_tries=0;next_metadata=now();atomic_store(&s.metadata_known,0);}
