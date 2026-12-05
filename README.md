@@ -17,6 +17,22 @@ Frame Tap profiles are **capture limits**, not resolution or FPS overrides for a
 
 Only one USB streaming module may own the Switch USB interface at boot: **enable either SysDVR or Frame Tap**, not both. The dock's automatic selection does not switch modules on the console.
 
+## Platforms
+
+| Board | Status | Installation |
+| --- | --- | --- |
+| **Orange Pi Zero 2W (Allwinner H618)** | **Primary platform**; the standard installer and release dock binaries target this board | Instructions below |
+| **Raspberry Pi Zero 2 W (BCM2710A1)** | **Experimental support**, maintained in a separate branch; not included in the standard release binaries | [Pi branch and instructions](https://github.com/VLPLAY-Games/sysdvr-lite/tree/feature/rpi-zero-2w/platforms/rpi-zero-2w) |
+
+Orange Pi remains the recommended board for this project. Initial Raspberry Pi
+hardware tests confirmed Frame Tap 720p30 and 1080p30 video/audio, but measured
+substantially higher dock-side latency than the Orange Pi runs. The latest clean
+Pi 1080p30 test measured about **68 ms average** from packet arrival to KMS vblank;
+this excludes Switch capture/encoding and monitor processing, and is not a
+controlled comparison between boards. Frame pacing, sustained stability,
+reconnects and SysDVR on Pi still need further validation. See the Pi instructions
+for current results and limitations; use its separate installer for that board.
+
 ## Hardware and software
 
 - Orange Pi Zero 2W with Armbian / Debian 13 arm64, a working mainline Cedrus decoder and Panfrost GPU driver. Tested kernel: 6.18.
