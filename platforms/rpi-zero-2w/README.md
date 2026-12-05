@@ -170,6 +170,24 @@ reported improved responsiveness and normal sound. CMA free was about 42–45 Mi
 in that test. The 720p output override is a runtime experiment, not the default
 installer configuration and not validation of 1080p streaming.
 
+The next stock-clock **1080p30 input / 1080p60 HDMI** test completed a
+60.5-second window with one worker PID, 29.57–30.05 decoded/presented FPS,
+about 9.5% of one CPU core, 55.8–56.4 C, and approximately 24 MiB CMA free.
+Arrival-to-vblank means were mostly 72–77 ms (one 84 ms window; maximum
+148 ms). GPU conversion took approximately 21–24 ms per picture.
+Follow-up page-flip measurements confirmed approximately 30 FPS on HDMI but
+uneven pacing: intervals ranged from 16.7 to 66.7 ms; two warmed-up 150-flip
+windows contained 39 and 50 gaps above 42 ms. The tester noticed reduced
+smoothness. **This is an initial functional pass, not acceptable final pacing
+or latency validation.** Audio soak and reconnect coverage remain pending.
+
+Overclocking was researched but not applied. The observed CPU is lightly
+loaded; V3D rendering and frame scheduling deserve attention before an ARM
+overclock. Any later V3D/SDRAM experiment must be measured individually against
+this stock baseline; a clock increase cannot be assumed to fix buffering or
+uneven pacing. See the official
+[frequency controls](https://www.raspberrypi.com/documentation/computers/config_txt.html#overclocking-options).
+
 ## Earlier host validation
 
 Prepared and compiled on an **x86-64 Linux host**, not a Raspberry Pi. The module

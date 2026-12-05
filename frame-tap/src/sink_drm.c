@@ -57,6 +57,9 @@ typedef struct {
     int back, flip_pending, first;
     uint64_t inflight_recv;      /* arrival time of the frame in the pending flip */
     double lat_sum, lat_max; unsigned lat_n;
+    uint64_t cadence_prev;
+    double cadence_sum, cadence_min, cadence_max;
+    unsigned cadence_n, cadence_long;
 #ifdef HAVE_GL
     int gl_ok, gl_tried, gbm_fd;
     struct gbm_device *gbm;
@@ -117,11 +120,23 @@ static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec, void *dat
 {
     drm *d = data;
     if (!getenv("SYSDVR_LATENCY") || !d->inflight_recv) return;
+    uint64_t tick=(uint64_t)sec*1000000ull+usec;
+    if(d->cadence_prev && tick>d->cadence_prev){
+        double dt=(tick-d->cadence_prev)/1e3;
+        if(!d->cadence_n || dt<d->cadence_min)d->cadence_min=dt;
+        if(dt>d->cadence_max)d->cadence_max=dt;
+        d->cadence_sum+=dt;d->cadence_n++;
+        if(dt>42)d->cadence_long++;
+    }
+    d->cadence_prev=tick;
     /* vblank time of the flip (CLOCK_MONOTONIC) minus the arrival time of the frame's packet */
     double ms = ((uint64_t)sec * 1000000ull + usec) / 1e3 - d->inflight_recv / 1e6;
     d->lat_sum += ms; if (ms > d->lat_max) d->lat_max = ms;
     if (++d->lat_n == 150) {
         fprintf(stderr, "latency ms: arrival -> on screen (vblank) avg %.2f max %.2f\n", d->lat_sum / d->lat_n, d->lat_max);
+        if(d->cadence_n)fprintf(stderr,"vblank cadence: %.2f fps, interval min/avg/max %.2f/%.2f/%.2f ms, gaps over 42 ms=%u/%u\n",
+            d->cadence_n*1000.0/d->cadence_sum,d->cadence_min,d->cadence_sum/d->cadence_n,d->cadence_max,d->cadence_long,d->cadence_n);
+        d->cadence_sum=d->cadence_min=d->cadence_max=0;d->cadence_n=d->cadence_long=0;
         d->lat_sum = d->lat_max = 0; d->lat_n = 0;
     }
 }
