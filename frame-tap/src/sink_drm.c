@@ -318,12 +318,12 @@ static int display_ok(drm *d, int vw, int vh)
 
 #ifdef HAVE_GL
 static const char *VS =
-    "attribute vec2 p; varying vec2 t; uniform vec2 uv_scale;\n"
+    "attribute vec2 p; varying highp vec2 t; uniform vec2 uv_scale;\n"
     "void main() { t = vec2(p.x * 0.5 + 0.5, 0.5 + p.y * 0.5) * uv_scale; gl_Position = vec4(p, 0.0, 1.0); }\n";
 static const char *FS =
     "#extension GL_OES_EGL_image_external : require\n"
-    "precision mediump float; varying vec2 t; uniform samplerExternalOES s;\n"
-    "void main() { gl_FragColor = vec4(texture2D(s, t).rgb, 1.0); }\n";
+    "precision mediump float; varying highp vec2 t; uniform highp vec2 uv_max; uniform samplerExternalOES s;\n"
+    "void main() { gl_FragColor = vec4(texture2D(s, min(t, uv_max)).rgb, 1.0); }\n";
 
 static unsigned compile(unsigned type, const char *src)
 {
@@ -429,6 +429,12 @@ static int gl_draw(drm *d, const frame *f, dbuf *b)
     glUseProgram(d->prog);
     glUniform2f(glGetUniformLocation(d->prog, "uv_scale"),
                 (float)visible_w / f->width, (float)visible_h / f->height);
+    /* The external NV12 sampler filters chroma at half resolution. Keep its
+     * footprint within the last visible chroma sample, not aligned padding.
+     * High precision coordinates avoid rounding this boundary into padding. */
+    glUniform2f(glGetUniformLocation(d->prog, "uv_max"),
+                visible_w < f->width ? (float)(visible_w - 1) / f->width : 1.0f,
+                visible_h < f->height ? (float)(visible_h - 1) / f->height : 1.0f);
     static const float quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
