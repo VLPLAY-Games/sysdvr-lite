@@ -1,6 +1,7 @@
 /* Separate Frame Tap adaptation of sysdvr-lite v1.3.1 sink_drm.c. */
 #define _GNU_SOURCE
 #include "sink.h"
+#include "sink_nv12.h"
 #include "status_led.h"
 #include "hdmi_audio.h"
 #include "hdmi_warning.h"
@@ -55,8 +56,12 @@ typedef struct {
     uint64_t check_ns;           /* last time the connector was looked at */
     dbuf buf[2];
     int back, flip_pending, first;
+    nv12_scanout *direct; int direct_tried;
+    uint64_t inflight_ready; double work_sum,work_samples[150];
     uint64_t inflight_recv;      /* arrival time of the frame in the pending flip */
-    double lat_sum, lat_max; unsigned lat_n;
+    double lat_sum, lat_max, lat_samples[150]; unsigned lat_n;
+    uint64_t cadence_prev; double cadence_sum, cadence_max;
+    unsigned cadence_n,cadence_long;
 #ifdef HAVE_GL
     int gl_ok, gl_tried, gbm_fd;
     struct gbm_device *gbm;
@@ -113,16 +118,39 @@ static void __attribute__((unused)) convert(const frame *f, dbuf *b, int bw, int
     }
 }
 
+static int compare_double(const void *a,const void *b) {
+    double x=*(const double *)a,y=*(const double *)b;return (x>y)-(x<y);
+}
 static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec, void *data)
 {
     drm *d = data;
+    d->flip_pending=0;
     if (!getenv("SYSDVR_LATENCY") || !d->inflight_recv) return;
     /* vblank time of the flip (CLOCK_MONOTONIC) minus the arrival time of the frame's packet */
     double ms = ((uint64_t)sec * 1000000ull + usec) / 1e3 - d->inflight_recv / 1e6;
+    uint64_t tick=(uint64_t)sec*1000000000ull+(uint64_t)usec*1000;
+    if(d->cadence_prev && tick>d->cadence_prev) {
+        double dt=(tick-d->cadence_prev)/1e6;
+        d->cadence_sum+=dt;d->cadence_n++;
+        if(dt>d->cadence_max)d->cadence_max=dt;
+        if(dt>42)d->cadence_long++;
+    }
+    d->cadence_prev=tick;
+    double work=d->inflight_ready>=d->inflight_recv?(d->inflight_ready-d->inflight_recv)/1e6:0;
+    d->work_samples[d->lat_n]=work;d->work_sum+=work;
+    d->lat_samples[d->lat_n]=ms;
     d->lat_sum += ms; if (ms > d->lat_max) d->lat_max = ms;
     if (++d->lat_n == 150) {
-        fprintf(stderr, "latency ms: arrival -> on screen (vblank) avg %.2f max %.2f\n", d->lat_sum / d->lat_n, d->lat_max);
-        d->lat_sum = d->lat_max = 0; d->lat_n = 0;
+        qsort(d->lat_samples,150,sizeof(double),compare_double);
+        qsort(d->work_samples,150,sizeof(double),compare_double);
+        fprintf(stderr,"video work ms: arrival -> HDMI submission avg %.3f p95 %.3f\n",d->work_sum/150,d->work_samples[142]);
+        d->work_sum=0;
+        fprintf(stderr,"latency ms: arrival -> on screen (vblank) avg %.2f p50 %.2f p95 %.2f max %.2f\n",
+            d->lat_sum/150,d->lat_samples[74],d->lat_samples[142],d->lat_max);
+        if(d->cadence_n)fprintf(stderr,"vblank cadence: %.2f fps max_interval_ms=%.2f gaps_over_42ms=%u/%u\n",
+            d->cadence_n*1000.0/d->cadence_sum,d->cadence_max,d->cadence_long,d->cadence_n);
+        d->lat_sum=d->lat_max=0;d->lat_n=0;
+        d->cadence_sum=d->cadence_max=0;d->cadence_n=d->cadence_long=0;
     }
 }
 
@@ -130,10 +158,14 @@ static void wait_flip(drm *d)
 {
     while (d->flip_pending) {
         struct pollfd p = { d->fd, POLLIN, 0 };
-        if (poll(&p, 1, 100) <= 0) { d->flip_pending = 0; break; }
+        int rc=poll(&p,1,100);
+        if(rc<0 && errno==EINTR)continue;
+        if(rc<=0 || !(p.revents&POLLIN)) {
+            fprintf(stderr,"drm: page flip did not complete; ending worker without reusing scanout\n");
+            _Exit(1);
+        }
         drmEventContext ev = { .version = 3, .page_flip_handler = on_flip };
-        drmHandleEvent(d->fd, &ev);
-        d->flip_pending = 0;     /* only one flip in flight */
+        if(drmHandleEvent(d->fd,&ev))_Exit(1);
     }
 }
 
@@ -479,6 +511,27 @@ static void show_locked(sink *s, const frame *f)
 {
     drm *d = s->priv;
     gl_setup(d);
+    /* Retire the last flip before writing the buffer that may still be front. */
+    wait_flip(d);
+    const char *direct_mode=getenv("SFT_DIRECT_NV12");
+    if(!d->direct_tried && direct_mode && !strcmp(direct_mode,"1")) {
+        d->direct_tried=1;
+        d->direct=nv12_scanout_new(d->fd,d->crtc,d->mode.hdisplay,d->mode.vdisplay);
+    }
+    hdmi_warning direct_warning=hdmi_audio_warning();
+    if(d->direct && !hdmi_audio_overlay_visible(&d->audio_warning,direct_warning,now_ns())) {
+        if(d->first){if(set_mode(d,&d->buf[d->back])){d->video_error=1;return;}d->first=0;wait_flip(d);}
+        uint64_t tick=0;
+        d->inflight_ready=now_ns();
+        if(!nv12_scanout_show(d->direct,f,&tick)) {
+            d->inflight_recv=f->recv_ns;
+            if(tick)on_flip(d->fd,0,(unsigned)(tick/1000000000ull),(unsigned)(tick%1000000000ull/1000),d);
+            status_led_frame();return;
+        }
+        fprintf(stderr,"drm: NV12 commit rejected; returning to GPU\n");
+        nv12_scanout_free(d->direct);d->direct=NULL;
+    }
+    if(nv12_scanout_clear(d->direct)){d->video_error=1;return;}
     static double t_cp, t_cv, t_fl; static int n; static uint8_t *tmp;
     double a = now_ms();
     frame g;
@@ -514,6 +567,7 @@ drawn:;
     } else {
         wait_flip(d);
         d->inflight_recv = f->recv_ns;
+        d->inflight_ready=now_ns();
         if (!drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) {
             d->flip_pending = 1;
             status_led_frame();
@@ -542,6 +596,7 @@ static void idle(sink *s)
     drm *d = s->priv;
     pthread_mutex_lock(&d->lock);
     if (!d->idle) {
+        if(nv12_scanout_clear(d->direct))_Exit(1);
         if (!d->first) {                      /* something was shown, so the mode was changed */
             wait_flip(d);
             if (d->saved && d->saved->buffer_id && !getenv("SYSDVR_DOCK_HANDOFF"))
@@ -680,6 +735,7 @@ static void waiting_screen(sink *s, const char *decoder, const char *audio, int 
 {
     drm *d = s->priv;
     pthread_mutex_lock(&d->lock);
+    if(nv12_scanout_clear(d->direct))_Exit(1);
     d->waiting = 1; /* Drop already queued game frames until resume(). */
     if (!display_ok(d, d->vw, d->vh)) { d->waiting_valid = 0; goto out; }
     hdmi_warning warning = hdmi_audio_warning();
@@ -740,6 +796,7 @@ static int video_ready(sink *s)
 static void reset_video(sink *s)
 {
     drm *d=s->priv;
+    if(nv12_scanout_clear(d->direct))_Exit(1);
 #ifdef HAVE_GL
     if(d->gl_ok) {
         glFinish();
@@ -762,6 +819,7 @@ static int close_framebuffer(int fd,uint32_t fb)
 static void cls(sink *s)
 {
     drm *d = s->priv;
+    nv12_scanout_free(d->direct);d->direct=NULL;
     if (!d->idle) wait_flip(d);
     if (d->saved && !d->idle && !d->first && !getenv("SYSDVR_DOCK_HANDOFF")) {
         drmModeSetCrtc(d->fd, d->saved->crtc_id, d->saved->buffer_id, d->saved->x, d->saved->y, &d->conn, 1, &d->saved->mode);

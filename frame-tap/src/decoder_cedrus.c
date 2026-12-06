@@ -15,6 +15,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <stdatomic.h>
 
 /* Native V4L2 stateless H264 decoder for Allwinner Cedrus (H616/H618 mainline).
  * Cedrus is "slice based, no start code": every slice NAL (header byte included, no
@@ -33,6 +34,7 @@ typedef struct {
     int capfd[CAP_N];
     mbuf out[OUT_N]; int req[OUT_N];
     mbuf cap[CAP_N]; int cap_busy[CAP_N];
+    atomic_uint cap_held[CAP_N];
     int stride, width, height, ready;
     h264_sps sps[32]; int sps_ok[32];
     h264_pps pps[256]; int pps_ok[256];
@@ -122,8 +124,15 @@ static int dev_setup(v4l2d *d, const h264_sps *sps)
 
 static int free_cap(v4l2d *d)
 {
-    for (int i = 0; i < CAP_N; i++) if (!d->cap_busy[i]) return i;
+    for (int i = 0; i < CAP_N; i++) if (!d->cap_busy[i] && !atomic_load_explicit(&d->cap_held[i],memory_order_acquire)) return i;
     return -1;
+}
+
+static void retain_cap(void *ctx,int index) {
+    v4l2d *d=ctx;atomic_fetch_add_explicit(&d->cap_held[index],1,memory_order_relaxed);
+}
+static void release_cap(void *ctx,int index) {
+    v4l2d *d=ctx;atomic_fetch_sub_explicit(&d->cap_held[index],1,memory_order_release);
 }
 
 static void drop_ref(v4l2d *d, ref *r)
@@ -365,7 +374,7 @@ static int decode_picture(v4l2d *d, int ns)
         fprintf(stderr, "cedrus: invalid/error capture buffer\n"); return recover(d);
     }
 
-    frame f = { .width = d->width, .height = d->height, .fmt = PIX_NV12, .dmabuf_fd = d->capfd[cb.index], .buf_id = cb.index, .uncached = 1, .ts = d->console_ts };
+    frame f = { .width = d->width, .height = d->height, .fmt = PIX_NV12, .dmabuf_fd = d->capfd[cb.index], .buf_id = cb.index, .uncached = 1, .ts = d->console_ts, .owner=d, .retain=retain_cap, .release=release_cap };
     f.data[0] = d->cap[cb.index].map; f.stride[0] = d->stride;
     f.data[1] = f.data[0] + (size_t)d->stride * d->height; f.stride[1] = d->stride;
     d->self->cb(d->self->cb_ctx, &f);
@@ -426,7 +435,7 @@ decoder *decoder_v4l2_new(const decoder_opts *o)
     v4l2d *d = calloc(1, sizeof *d);
     if (!d) return NULL;
     for (int i = 0; i < OUT_N; i++) d->req[i] = -1;
-    for (int i = 0; i < CAP_N; i++) d->capfd[i] = -1;
+    for (int i = 0; i < CAP_N; i++) {d->capfd[i] = -1;atomic_init(&d->cap_held[i],0);}
     d->vfd = open(path, O_RDWR | O_CLOEXEC);
     d->mfd = find_media();
     if (d->vfd < 0 || d->mfd < 0) {

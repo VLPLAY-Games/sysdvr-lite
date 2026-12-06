@@ -5,7 +5,8 @@
 
 typedef enum { PIX_I420 = 0, PIX_NV12 = 1 } pix_format;
 
-/* Decoded picture. Pointers are valid only during the callback. A hardware
+/* Decoded picture. Pointers are valid during the callback; a renderer may
+ * extend their lifetime with a paired retain/release lease. A hardware
  * backend that can export dmabuf should fill dmabuf_fd (>=0) so the sink can
  * scan it out without a CPU copy. */
 typedef struct {
@@ -18,6 +19,10 @@ typedef struct {
     int buf_id;              /* stable id of the underlying buffer, key for caching imports */
     int uncached;            /* data lives in non-cacheable (dma) memory: copy before heavy CPU reads */
     uint64_t ts;
+    /* Optional renderer leases; caller must release all leases before close. */
+    void *owner;
+    void (*retain)(void *owner, int buf_id);
+    void (*release)(void *owner, int buf_id);
     uint64_t recv_ns;        /* when the packet carrying this frame arrived (latency stats) */
 } frame;
 
