@@ -68,7 +68,11 @@ make -C /usr/src/linux-headers-6.17.0-35-generic \
   sun50i_planes.o sun8i_vi_layer.o sun8i_vi_scaler.o
 ```
 
-## Remaining before deployment
+## Original pre-boot checklist (historical)
+
+Items 1–5 below describe the original preparation sequence; exp3 build, boot,
+patterns and live 1080p30 have since passed. Current remaining release gates are
+listed in [2.1.0 readiness](../../../docs/RELEASE-2.1.0-READINESS.md).
 
 1. Obtain the exact target kernel source/config and its complete Armbian patch
    series; reconcile the four source hashes and build ARM64 kernel/DTB/modules
@@ -87,7 +91,8 @@ make -C /usr/src/linux-headers-6.17.0-35-generic \
 6. Test buffer replacement, waiting screen, game/HOME resolution changes,
    ordinary user HDMI reconnect and USB reconnect. Do not force DRM sysfs or
    unbind USB controllers. Verify GPU fallback after NV12 rejection.
-7. Repeat the same-session latency comparison. No speedup has been established.
+7. Repeat the same-session latency comparison. The later exp3 results below
+   establish reduced dock processing time; end-to-end latency is not measured.
 
 ## References and attribution
 
@@ -207,3 +212,20 @@ directory and copy only the exact versioned module directory into
 files and the original boot selection. The systemd rollback timer only works if
 userspace boots; it is not a bootloader fallback. Physical SD recovery is needed
 if the kernel cannot boot. No generic unattended kernel installer is provided.
+
+### Verified staging bundle (release preparation)
+
+`kernel-bundle.py pack PREPARED_SOURCE MODULE_ROOT OUTPUT.tar.gz` packages the
+exact exp3 Image plus config, System.map and its versioned modules. The Image is
+pinned to the SHA-256 of the tested build. `MODULE_ROOT` contains the
+`6.18.57-nv12-exp3` directory. Build/source links back to the build machine are
+excluded; all other symlinks are rejected. The archive deliberately has no `/lib`
+or `/boot` directory entries and contains only regular files.
+
+`kernel-bundle.py verify OUTPUT.tar.gz` checks member paths, duplicates, size,
+board/version, Image identity and every manifest hash without extracting or
+installing anything. The manifest detects damage; trust in the downloaded
+publisher still comes from the release delivery channel, not a self-contained
+hash list. The bundle lacks an initramfs, DTB and firmware and is **not a complete
+installer**. Do not extract it at `/`. Activation/update/rollback still need their
+own board acceptance before a production 2.1.0 release.

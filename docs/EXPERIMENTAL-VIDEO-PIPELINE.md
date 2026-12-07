@@ -40,6 +40,11 @@ mean, p50, p95, maximum, actual vblank cadence and intervals over 42 ms.
 It also reports packet arrival -> HDMI submission separately from vblank wait. A 42 ms
 threshold is meant for 30 FPS tests. The production release had the timestamp
 field but did not populate it in the continuous receiver; this experiment does.
+`SYSDVR_LATENCY` also logs completed-packet arrival gaps and maximum wait before
+decode in 10-second windows. Comparing input and presentation gaps helps locate
+backlog, but the windows differ and cannot identify individual corresponding
+frames. A 42 ms input gap is diagnostic for 30 FPS, not an error threshold for
+every supported frame rate.
 `SYSDVR_PROF=1` reports GPU conversion separately. Stream counters name submitted
 frames explicitly; asynchronous submissions are not necessarily presentations.
 

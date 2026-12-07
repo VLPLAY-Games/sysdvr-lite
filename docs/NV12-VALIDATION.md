@@ -80,3 +80,82 @@ This is a30-second descriptive sample, not a controlled CPU benchmark.
 Raw measurements are retained in the owner's local working-folder research
 notes. Summary values here omit board addresses and private configuration.
 No release defaults, Switch package or frozen SysDVR implementation changed.
+
+## Follow-up: GPU/NV12/GPU and ten-minute NV12, 2026-12-07
+
+Same USB/decoder/audio process; synchronous presentation throughout. SIGUSR2
+changed only the video path. Three ~120-second phases were followed by a
+600-second NV12 phase. No clock/HDMI mode/USB controller changes were made by
+the test. The board wall clock corrected during measurement; metrics use
+CLOCK_MONOTONIC. The original controller's wall-clock phase labels therefore
+must not be used to infer test duration.
+
+| Phase | GPU before | NV12 | GPU after | NV12 continuous |
+| --- | ---: | ---: | ---: | ---: |
+| Full 150-presentation windows | 24 | 24 | 24 | 120 |
+| Arrival -> HDMI submission average, ms | 13.399 | 6.126 | 13.412 | 6.142 |
+| Mean window p95 processing, ms | 13.805 | 6.287 | 13.830 | 6.322 |
+| Arrival -> vblank average, ms | 21.911 | 17.728 | 19.413 | 13.796 |
+| Arrival -> vblank maximum, ms | 39.84 | 24.62 | 33.06 | 27.47 |
+| Display intervals >42 ms | 8/3599 | 6/3599 | 427/3599 | 645/17999 |
+| Maximum display interval, ms | 66.67 | 66.67 | 83.34 | 133.33 |
+| Input intervals >42 ms | 2/3604 | 6/3606 | 8/3605 | 30/18029 |
+
+The approximately **7.28 ms / 54% processing reduction** is reproducible.
+The vblank numbers remain phase-dependent. The ten-minute phase still had
+3.58% of display intervals above42 ms; the input was much more regular.
+Some 16.67/50 ms quantization is consistent with ready frames crossing refresh
+boundaries, but no single cause of all uneven presentation is established.
+This run does not establish perfectly even pacing, nor an end-to-end latency.
+Input windows are10s; display windows are150 presentations, so counts do not
+identify corresponding individual frames or align exactly at mode switches.
+
+### Errors and audio: not a zero-error pass
+
+Final counters across all four phases:29053 decoded,29014 shown,39 obsolete
+presentations skipped, failed=0, no NV12 commit rejection or GPU fallback.
+Audio: **2 underruns / 2 write errors**, queue overflows=0, reanchors=2
+(includes initial anchor), stale prefix discarded=16384 bytes. These two counters
+can describe the same recovery events; do not sum them as four separate faults.
+
+Near the end of the continuous phase the audio timeline reports a135.669 ms gap;
+the matching10s video-input window reports a135.777 ms maximum gap and only
+0.148 ms maximum wait before decode. Whole-session USB-reader queue wait max
+was0.042 ms. This provides no evidence of compressed-queue backpressure causing
+that specific interruption. It does not distinguish Switch capture/encoding,
+USB transport or host scheduling. It also does not locate both ALSA errors:
+those totals were only printed at close. No runtime USB/DRM timeout or crash
+was found in the captured kernel log.
+
+All191 periodic ALSA samples were RUNNING despite the final underrun counters;
+sparse polling is insufficient to prove uninterrupted audio. ALSA output queue
+mean42.070 ms, range20.833–50.000 ms. This is not acoustic audio latency.
+
+Continuous-phase120 resource samples: RSS75716 KiB (~73.94 MiB), CmaFree66676 KiB
+(~65.11 MiB), both constant. Temperature59.597–61.703°C. Approximate process CPU
+was5.05% of one core, from CPU ticks over nominal5s sampling intervals; sample
+command overhead makes this an estimate. No memory-growth trend was observed.
+
+### Result and saved evidence
+
+The controller completed and restored the normal dock coordinator/Frame Tap
+service; both were verified active. This is a completed measurement with audio
+recoveries and uneven presentation, **not clean release acceptance**. The first
+attempt started too soon after capture shutdown and exited without frames;
+the coordinator recovered. A second start with an8s settling interval produced
+the reported session. The existing fast-client-restart limitation remains.
+
+Host build and5 CTest targets pass (LeakSanitizer disabled for sandbox ptrace);
+the4 existing native ARM64 CTest targets also pass after the run. The frozen
+SysDVR1.3.1 guard passes. No Switch module or stock kernel was replaced.
+Raw logs, summaries and resource analysis are saved in the owner's local
+`project-notes/release-2.1.0/run-2026-12-07/` directory. Remaining gates are in
+[release readiness](RELEASE-2.1.0-READINESS.md).
+
+After completion, the ordinary Frame Tap service streamed for another ~475s.
+It then received LIBUSB_ERROR_NO_DEVICE; USB enumeration confirmed the Switch
+was absent. The coordinator changed to the active waiting screen, with no
+forced USB reset or board reboot. That later service reported1 additional
+underrun/write recovery and is **separate from the controlled four-phase totals**.
+The cause of console disappearance (sleep, cable, power or other) is not known.
+Final board state: exp3 kernel retained, coordinator/waiting active, Switch absent.

@@ -22,6 +22,8 @@
 #   --binary                     install the prebuilt binary of the latest release instead of building it (Debian 13)
 #   --force                      try another arm64 board or distro (Debian based): skips the Orange Pi Zero 2W check
 #   --language en|ru             interface language (asked on first interactive install, default en)
+#   --direct-nv12                request direct NV12 (requires separately installed supported kernel; GPU fallback)
+#   --gpu                        use GPU conversion; omit both flags to preserve the preference
 #   --yes, -y                    do not ask for confirmation (required when there is no terminal)
 
 # The whole script is one function: bash must read it completely before running anything, otherwise
@@ -34,6 +36,7 @@ DECODER="v4l2"
 SET_CMA=1
 VIDEO_MODE=""             # --video-mode: kernel video= parameter, or "off"
 INTERFACE_LANGUAGE=""
+DOCK_VIDEO_MODE=preserve
 ASSUME_YES=0
 FORCE=0
 BINARY=0                  # prebuilt binary instead of a build on the board
@@ -50,12 +53,14 @@ APT_OPTS=()
 die()  { echo "error: $*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
 usage() {
-    if [ -f "${BASH_SOURCE[0]:-}" ]; then sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    if [ -f "${BASH_SOURCE[0]:-}" ]; then awk 'NR==1 {next} /^$/ {exit} /^#/ {sub(/^# ?/,""); print; next} {exit}' "${BASH_SOURCE[0]}"
     else echo "see the header of install.sh or the README: $REPO_URL"; fi
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --direct-nv12) DOCK_VIDEO_MODE=nv12; shift ;;
+        --gpu) DOCK_VIDEO_MODE=gpu; shift ;;
         --language) INTERFACE_LANGUAGE="${2:?missing value}"; shift 2 ;;
         --audio-device) AUDIO_DEVICE="${2:?missing value}"; OPTS_GIVEN=1; shift 2 ;;
         --decoder)      DECODER="${2:?missing value}"; OPTS_GIVEN=1; shift 2 ;;
@@ -284,7 +289,7 @@ sysdvr_set_language "$OPTS_FILE" "$INTERFACE_LANGUAGE"
 install -m 644 "$HERE/tools/sysdvr-lite.service" /etc/systemd/system/sysdvr-lite.service
 EXEC="$PREFIX/bin/sysdvr-lite $(sed -n 's/^SYSDVR_OPTS="\(.*\)"$/\1/p' "$OPTS_FILE")"
 if [ "$BINARY" -eq 1 ]; then
-    DOCK_BUILD=/opt/sysdvr-dock-2.0.0/bin
+    DOCK_BUILD=/opt/sysdvr-dock-download
 else
     step "Building the USB dock clients"
     DOCK_BUILD="$HERE/build/dock"
@@ -293,7 +298,7 @@ else
     ctest --test-dir "$DOCK_BUILD" --output-on-failure
 fi
 step "Enabling automatic USB source selection"
-sh "$HERE/dock/deploy.sh" "$DOCK_BUILD"
+sh "$HERE/dock/deploy.sh" "$DOCK_BUILD" "$DOCK_VIDEO_MODE"
 
 # ---- summary --------------------------------------------------------------------------------
 step "Done"

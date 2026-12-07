@@ -8,6 +8,7 @@ StartLimitBurst=10
 [Service]
 Environment=SYSDVR_DOCK_HANDOFF=1
 EnvironmentFile=-/etc/default/sysdvr-lite
+EnvironmentFile=-/etc/default/sysdvr-dock
 Environment=MESA_SHADER_CACHE_DISABLE=true
 ExecStart=/opt/sysdvr-dock-2.0.0/bin/frame-tap-video --continuous
 Restart=always

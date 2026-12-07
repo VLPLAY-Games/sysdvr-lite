@@ -78,6 +78,10 @@ static void *video_thread(void *ctx) {
     double startup=now();
     int ready=0,have_last=0,waiting=0; uint32_t last_sequence=0; unsigned w=0,h=0;
     double stats_start=0;unsigned stats_decoded=0,stats_shown=0;
+    const int latency_stats=getenv("SYSDVR_LATENCY")!=NULL;
+    uint64_t previous_arrival=0;
+    double arrival_max_ms=0,queue_max_ms=0;
+    unsigned arrival_intervals=0,arrival_gaps=0;
     while(!atomic_load(&s->stop)) {
         pthread_mutex_lock(&s->lock);
         while(!s->count && !atomic_load(&s->stop)) {
@@ -101,6 +105,7 @@ static void *video_thread(void *ctx) {
         pthread_mutex_unlock(&s->lock);
         if(waiting){s->screen->resume(s->screen);waiting=0;}
         int restart=(have_last && p->h.sequence!=last_sequence+1) || (w && (w!=p->h.width || h!=p->h.height));
+        if(restart){previous_arrival=0;arrival_max_ms=queue_max_ms=0;arrival_intervals=arrival_gaps=0;}
         if(restart)ready=0;
         if(!ready && !(p->h.flags&SFT_KEY))atomic_store(&s->need_key,1);
         if(!ready && (p->h.flags&SFT_KEY)) {
@@ -114,6 +119,19 @@ static void *video_thread(void *ctx) {
         }
         w=p->h.width;h=p->h.height;last_sequence=p->h.sequence;have_last=1;s->current=p->h;s->current_recv_ns=p->recv_ns;
         double video_start=now();
+        if(latency_stats) {
+            /* Packet timestamps are taken by the USB reader. Compare them with
+             * display cadence to distinguish upstream gaps from dock backlog.
+             * This is not the Switch capture or encoder timestamp. */
+            if(previous_arrival && p->recv_ns>previous_arrival) {
+                double gap_ms=(p->recv_ns-previous_arrival)/1e6;
+                if(gap_ms>arrival_max_ms)arrival_max_ms=gap_ms;
+                arrival_intervals++;if(gap_ms>42)arrival_gaps++;
+            }
+            previous_arrival=p->recv_ns;
+            double queue_ms=video_start*1000-p->recv_ns/1e6;
+            if(queue_ms>queue_max_ms)queue_max_ms=queue_ms;
+        }
         if(ready && s->dec->decode(s->dec,p->data,p->h.length,p->h.sequence)) {
             atomic_store(&s->failed,1);atomic_store(&s->stop,1);
         }
@@ -122,6 +140,11 @@ static void *video_thread(void *ctx) {
             fprintf(stderr,"video interval: %ux%u decoded=%u submitted=%u seconds=%.3f fps=%.2f\n",w,h,
                     s->decoded-stats_decoded,s->frames-stats_shown,video_end-stats_start,
                     (s->decoded-stats_decoded)/(video_end-stats_start));
+            if(latency_stats) {
+                fprintf(stderr,"video input cadence: max_interval_ms=%.3f gaps_over_42ms=%u/%u queue_before_decode_max_ms=%.3f\n",
+                        arrival_max_ms,arrival_gaps,arrival_intervals,queue_max_ms);
+                arrival_max_ms=queue_max_ms=0;arrival_intervals=arrival_gaps=0;
+            }
             stats_start=video_end;stats_decoded=s->decoded;stats_shown=s->frames;
         }
         if(video_ms>s->max_video_ms)s->max_video_ms=video_ms;
