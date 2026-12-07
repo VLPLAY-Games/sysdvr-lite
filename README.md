@@ -1,5 +1,7 @@
 # sysdvr-lite 2.0.0
 
+> **Experimental NV12 branch:** H618 direct scanout is validated on the custom exp3 kernel. In a two-minute 1080p30 run, packet arrival → HDMI submission averaged **6.14 ms**, and arrival → vblank **12.55 ms**. Some presentation intervals exceeded 42 ms; this is not a production stability guarantee or full Switch-to-panel latency. A subsequent 30-second sample used **4.57% of one core** for the client and **1.62% of all four cores** system-wide. Kernel patches are opt-in and are not installed by the normal updater. See [measurements and limits](docs/NV12-VALIDATION.md) and [driver instructions](dock/kernel/de33-nv12/README.md).
+
 > Current Switch source: **v0.7.26 + one integration patch** in [frame-tap/switch](frame-tap/switch/README.md), with hardware validation in progress. The published 2.0.0 downloads below remain based on v0.7.23.
 
 

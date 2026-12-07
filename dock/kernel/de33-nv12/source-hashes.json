@@ -1,0 +1,18 @@
+{
+  "drivers/gpu/drm/sun4i/sun50i_planes.c": {
+    "before": "c2c9ee447ed73e027b5130c46dedd34cf798da38be52c42df4ff31472bb1ba08",
+    "after": "c1e81f085eca3e2d7caa435dfb0823afd19b1f5403d39643281196b9fa273ad7"
+  },
+  "drivers/gpu/drm/sun4i/sun8i_mixer.h": {
+    "before": "0c0d5497645140f33b594f40369de415f9cb1b0d34a157c17eca9ce0c13194a4",
+    "after": "66159b4bdb5d81db01d928b656b19e91c20cdd6ea848b6a3e6b2473b2217f668"
+  },
+  "drivers/gpu/drm/sun4i/sun8i_vi_layer.c": {
+    "before": "dd05ffa09d52c761fb654d65267ff2ccc42bbc06fa6a4396df893bb59d717c97",
+    "after": "a512bc84fb01307bb43347e7f013500df8b8207aa96773ec46f3e52aa2330499"
+  },
+  "drivers/gpu/drm/sun4i/sun8i_vi_scaler.c": {
+    "before": "f9c531e3c1cbd23f4eb9ace556488703597b0cc81ca12d0bcc128c22edb42198",
+    "after": "e0fb314b616274fff6197776b192cf8dc79c74158657b008ee088708c2709f21"
+  }
+}

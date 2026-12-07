@@ -1,0 +1,7 @@
+[Unit]
+Description=Return NV12 experiment to stock boot files
+ConditionPathExists=/boot/nv12-experiment-armed
+
+[Service]
+Type=oneshot
+ExecStart=/root/sysdvr-nv12-boot-backup/rollback.sh --reboot

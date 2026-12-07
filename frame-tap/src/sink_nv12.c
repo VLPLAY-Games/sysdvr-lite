@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#define _POSIX_C_SOURCE 200809L
 #include "sink_nv12.h"
 #include <drm_fourcc.h>
 #include <xf86drm.h>
@@ -6,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum { FB, CRTC, SX, SY, SW, SH, DX, DY, DW, DH, ENCODING, RANGE, ZPOS, PROPS };
 static const char *names[PROPS]={"FB_ID","CRTC_ID","SRC_X","SRC_Y","SRC_W","SRC_H",
@@ -13,7 +15,7 @@ static const char *names[PROPS]={"FB_ID","CRTC_ID","SRC_X","SRC_Y","SRC_W","SRC_
 struct nv12_scanout {
     int fd,w,h;
     uint32_t crtc,plane,prop[PROPS],fb;
-    uint64_t encoding,range,zpos,original_zpos;
+    uint64_t encoding,range,zpos,original_zpos,submit_ns;
     frame held;
     int have_held;
 };
@@ -67,7 +69,7 @@ nv12_scanout *nv12_scanout_new(int fd,unsigned crtc,int w,int h) {
     fprintf(stderr,"drm: direct NV12 candidate plane=%u (first frame requires atomic TEST_ONLY)\n",p->plane);
     return p;
 }
-int nv12_scanout_show(nv12_scanout *p,const frame *f,uint64_t *vblank_ns) {
+static int show_or_test(nv12_scanout *p,const frame *f,uint64_t *vblank_ns,int test_only) {
     if(!p || f->fmt!=PIX_NV12 || f->dmabuf_fd<0 || !f->retain || !f->release)return -1;
     uint32_t handle=0,fb=0;
     if(drmPrimeFDToHandle(p->fd,f->dmabuf_fd,&handle))return -1;
@@ -81,10 +83,14 @@ int nv12_scanout_show(nv12_scanout *p,const frame *f,uint64_t *vblank_ns) {
     if(dh>p->h){dh=p->h;dw=(int)((long)w*dh/h);}
     uint64_t values[PROPS]={fb,p->crtc,0,0,(uint64_t)w<<16,(uint64_t)h<<16,
         (p->w-dw)/2,(p->h-dh)/2,dw,dh,p->encoding,p->range,p->zpos};
-    if(!p->fb && commit(p,values,DRM_MODE_ATOMIC_TEST_ONLY)) {drmModeRmFB(p->fd,fb);return -1;}
+    if((test_only || !p->fb) && commit(p,values,DRM_MODE_ATOMIC_TEST_ONLY)) {drmModeRmFB(p->fd,fb);return -1;}
+    if(test_only){drmModeRmFB(p->fd,fb);return 0;}
     f->retain(f->owner,f->buf_id);
     /* Blocking atomic commit completes the switch before releasing the old
      * decoder lease. No raw decoder buffer is returned while still scanned. */
+    struct timespec submitted;
+    clock_gettime(CLOCK_MONOTONIC,&submitted);
+    p->submit_ns=(uint64_t)submitted.tv_sec*1000000000ull+submitted.tv_nsec;
     if(commit(p,values,0)){f->release(f->owner,f->buf_id);drmModeRmFB(p->fd,fb);return -1;}
     if(p->have_held)p->held.release(p->held.owner,p->held.buf_id);
     if(p->fb)drmModeRmFB(p->fd,p->fb);
@@ -92,6 +98,15 @@ int nv12_scanout_show(nv12_scanout *p,const frame *f,uint64_t *vblank_ns) {
     uint64_t sequence=0,tick=0;
     if(vblank_ns)*vblank_ns=!drmCrtcGetSequence(p->fd,p->crtc,&sequence,&tick)?tick:0;
     return 0;
+}
+uint64_t nv12_scanout_submit_ns(const nv12_scanout *p) {
+    return p?p->submit_ns:0;
+}
+int nv12_scanout_test(nv12_scanout *p,const frame *f) {
+    return show_or_test(p,f,NULL,1);
+}
+int nv12_scanout_show(nv12_scanout *p,const frame *f,uint64_t *vblank_ns) {
+    return show_or_test(p,f,vblank_ns,0);
 }
 int nv12_scanout_clear(nv12_scanout *p) {
     if(!p || !p->fb)return 0;

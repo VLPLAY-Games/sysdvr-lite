@@ -2,6 +2,12 @@
 #define _GNU_SOURCE
 #include "sink.h"
 #include "sink_nv12.h"
+#include <stdatomic.h>
+static atomic_int direct_test_xor;
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "NV12 signal toggle requires lock-free atomic");
+void sink_drm_toggle_nv12(void) {
+    atomic_fetch_xor_explicit(&direct_test_xor, 1, memory_order_relaxed);
+}
 #include "status_led.h"
 #include "hdmi_audio.h"
 #include "hdmi_warning.h"
@@ -514,16 +520,26 @@ static void show_locked(sink *s, const frame *f)
     /* Retire the last flip before writing the buffer that may still be front. */
     wait_flip(d);
     const char *direct_mode=getenv("SFT_DIRECT_NV12");
-    if(!d->direct_tried && direct_mode && !strcmp(direct_mode,"1")) {
+    int direct_enabled=(direct_mode && !strcmp(direct_mode,"1")) ^ atomic_load_explicit(&direct_test_xor,memory_order_relaxed);
+    static int diagnostic_mode=-1;
+    if(diagnostic_mode!=direct_enabled) {
+        diagnostic_mode=direct_enabled;
+        fprintf(stderr,"diagnostic video mode: %s\n",direct_enabled?"NV12":"GPU");
+        d->lat_n=0;d->work_sum=d->lat_sum=d->lat_max=0;
+        d->cadence_prev=0;d->cadence_sum=d->cadence_max=0;
+        d->cadence_n=d->cadence_long=0;
+    }
+    if(!d->direct_tried && direct_enabled) {
         d->direct_tried=1;
         d->direct=nv12_scanout_new(d->fd,d->crtc,d->mode.hdisplay,d->mode.vdisplay);
     }
     hdmi_warning direct_warning=hdmi_audio_warning();
-    if(d->direct && !hdmi_audio_overlay_visible(&d->audio_warning,direct_warning,now_ns())) {
+    if(d->direct && direct_enabled && !hdmi_audio_overlay_visible(&d->audio_warning,direct_warning,now_ns())) {
         if(d->first){if(set_mode(d,&d->buf[d->back])){d->video_error=1;return;}d->first=0;wait_flip(d);}
         uint64_t tick=0;
         d->inflight_ready=now_ns();
         if(!nv12_scanout_show(d->direct,f,&tick)) {
+            d->inflight_ready=nv12_scanout_submit_ns(d->direct);
             d->inflight_recv=f->recv_ns;
             if(tick)on_flip(d->fd,0,(unsigned)(tick/1000000000ull),(unsigned)(tick%1000000000ull/1000),d);
             status_led_frame();return;

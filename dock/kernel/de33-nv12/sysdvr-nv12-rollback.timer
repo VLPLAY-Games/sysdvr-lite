@@ -1,0 +1,11 @@
+[Unit]
+Description=Revert unconfirmed experimental kernel after three minutes
+ConditionPathExists=/boot/nv12-experiment-armed
+
+[Timer]
+OnBootSec=180s
+AccuracySec=1s
+Unit=sysdvr-nv12-rollback.service
+
+[Install]
+WantedBy=timers.target

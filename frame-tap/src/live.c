@@ -19,10 +19,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-static volatile sig_atomic_t interrupted;
+static volatile sig_atomic_t interrupted, interrupt_sender;
 static atomic_int serialize_renderer;
 _Static_assert(ATOMIC_INT_LOCK_FREE==2,"signal toggle needs lock-free atomic int");
-static void on_signal(int n) { if(n==SIGUSR1)atomic_fetch_xor_explicit(&serialize_renderer,1,memory_order_relaxed);else interrupted=1; }
+static void on_signal(int n, siginfo_t *info, void *ctx) { (void)ctx; if(n==SIGUSR1)atomic_fetch_xor_explicit(&serialize_renderer,1,memory_order_relaxed);else if(n==SIGUSR2)sink_drm_toggle_nv12();else { interrupted=n;interrupt_sender=info?info->si_pid:0; } }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
 #define QUEUE 2
 typedef struct { sft_header h; uint8_t *data; size_t cap; uint64_t recv_ns; } item;
@@ -258,13 +258,14 @@ int main(int argc,char **argv) {
     int continuous=argc==2 && !strcmp(argv[1],"--continuous");
     if(argc==2 && !continuous){char *end;seconds=strtod(argv[1],&end);if(*end||!(seconds>0 && seconds<=3600))return 2;}
     else if(argc!=1 && !continuous){fprintf(stderr,"usage: %s [seconds | --continuous]\n",argv[0]);return 2;}
-    struct sigaction action={.sa_handler=on_signal,.sa_flags=SA_RESTART};
+    struct sigaction action={.sa_sigaction=on_signal,.sa_flags=SA_RESTART|SA_SIGINFO};
     sigemptyset(&action.sa_mask);
-    if(sigaction(SIGINT,&action,NULL) || sigaction(SIGTERM,&action,NULL) || sigaction(SIGUSR1,&action,NULL)) {
+    if(sigaction(SIGINT,&action,NULL) || sigaction(SIGTERM,&action,NULL) || sigaction(SIGUSR1,&action,NULL) || sigaction(SIGUSR2,&action,NULL)) {
         perror("sigaction");return 1;
     }
     const char *serial_mode=getenv("SFT_RENDER_SERIAL");
     serialize_renderer=serial_mode && !strcmp(serial_mode,"1");
+    fprintf(stderr,"diagnostic run: argc=%d seconds=%.1f continuous=%d\n",argc,seconds,continuous);
     status_led_start();hdmi_audio_enable(1);
     session s={.lock=PTHREAD_MUTEX_INITIALIZER,.changed=PTHREAD_COND_INITIALIZER,
                .audio_lock=PTHREAD_MUTEX_INITIALIZER,.audio_changed=PTHREAD_COND_INITIALIZER,.status_reason=10};
@@ -310,6 +311,7 @@ done:
     atomic_store(&s.stop,1);pthread_mutex_lock(&s.lock);pthread_cond_broadcast(&s.changed);pthread_mutex_unlock(&s.lock);pthread_mutex_lock(&s.audio_lock);pthread_cond_broadcast(&s.audio_changed);pthread_mutex_unlock(&s.audio_lock);
     pthread_join(worker,NULL);
     if(audio_started)pthread_join(audio_worker,NULL);
+    fprintf(stderr,"diagnostic exit: signal=%d sender=%d rc=%d\n",(int)interrupted,(int)interrupt_sender,rc);
     fprintf(stderr,"shown=%u received_audio=%u failed=%d\n",s.frames,s.audio,atomic_load(&s.failed));
     fprintf(stderr,"audio_queue_overflows=%u max_audio_write_ms=%.3f max_decode_show_ms=%.3f\n",s.audio_overflows,s.max_audio_write_ms,s.max_video_ms);
     fprintf(stderr,"decoded=%u skipped_obsolete_present=%u max_reader_queue_wait_ms=%.3f\n",s.decoded,s.skipped_present,s.max_reader_wait_ms);
