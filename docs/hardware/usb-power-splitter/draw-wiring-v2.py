@@ -10,13 +10,13 @@ def port(x,y,label):
  rect((x,y,x+140,y+65),'#aab4c0','#536174',3,10);rect((x+12,y+17,x+128,y+48),'#263140',r=9);text(x,y+72,label,22)
 def dot(x,y,c):d.ellipse((x-9,y-9,x+9,y+9),fill=c)
 def plug(x,y,title):
- rect((x,y,x+340,y+175),'#146f52');text(x+14,y+12,title,22,'white')
+ rect((x,y,x+340,y+175),'#146f52');text(x+14,y+120,title,22,'white')
  # Male shell points down into splitter socket; no female opening.
  rect((x+85,y+175,x+225,y+245),'#bbc3cc','#536174',3,9)
  rect((x+103,y+226,x+207,y+238),'#dfc586',r=3)
  for j,(s,c) in enumerate([('G',K),('D+',G),('D−',B),('V',R)]):
-  xx=x+40+80*j;rect((xx-20,y+115,xx+20,y+166),'#c6b379',r=2);text(xx-20,y+80,s,22,'white')
- return [(x+40+80*j,y+166) for j in range(4)]
+  xx=x+40+80*j;rect((xx-20,y+6,xx+20,y+46),'#c6b379',r=2);text(xx-20,y+58,s,22,'white')
+ return [(x+40+80*j,y+6) for j in range(4)]
 text(55,25,'SHARED 5 V POWER + USB: WIRING v2-alpha',42)
 text(55,87,'Boards are schematic. Physical USB pad positions and plug CC wiring are NOT verified.',25)
 # input board
@@ -54,8 +54,8 @@ pg=plug(65,740,'Male plug → PWR');pu=plug(500,740,'Male plug → USB')
 # Male plug above PWR socket.
 # Male plug above USB socket.
 # power to PWR plug
-wire([(600,650),(450,650),(450,930),(345,930),(345,906)],R)
-wire([(520,695),(30,695),(30,930),(105,930),(105,906)],K)
+wire([(600,650),(345,650),pg[3]],R)
+wire([(520,695),(105,695),pg[0]],K)
 text(105,1045,'PWR: V and G only',22,'white'); text(165,1025,'PWR',21,'white'); text(520,1025,'USB',21,'white')
 # source logical pads to plug right
 rect((1120,800,2080,1060),'white','#93a2b6',2)
@@ -65,7 +65,8 @@ for j,(s,c) in enumerate([('GND',K),('D+',G),('D−',B),('VBUS',R)]):
  x=1210+j*220;d.ellipse((x-18,940,x+18,976),fill='#d8bd71');text(x-35,992,s,23)
  # different routing levels down and across
  dst=pu[j];level=1110+j*38
- wire([(x,976),(x,level),(dst[0],level),(dst[0],dst[1])],c)
+ lane=880+j*45;approach=704+j*10
+ wire([(x,976),(x,level),(lane,level),(lane,approach),(dst[0],approach),dst],c)
 text(1150,1250,'USB: D+ → D+, D− → D−, G → GND.',24)
 text(1150,1290,'V → host VBUS; plug CC still unverified.',24)
 # switch lower right
