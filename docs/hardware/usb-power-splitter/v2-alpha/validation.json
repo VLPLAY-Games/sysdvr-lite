@@ -2,7 +2,7 @@
   "base": {
     "watertight": true,
     "components": 1,
-    "triangles": 5088,
+    "triangles": 5352,
     "bounds_mm": [
       [
         -34.5,
@@ -15,17 +15,17 @@
         20.399999618530273
       ]
     ],
-    "volume_mm3": 12864.735027664807
+    "volume_mm3": 12680.727951001734
   },
   "lid": {
     "watertight": true,
     "components": 1,
-    "triangles": 5340,
+    "triangles": 5972,
     "bounds_mm": [
       [
         -34.5,
         -22.0,
-        -7.699999809265137
+        -14.25
       ],
       [
         34.5,
@@ -33,7 +33,81 @@
         1.600000023841858
       ]
     ],
-    "volume_mm3": 5139.650196534522
+    "volume_mm3": 5598.702137990258
+  },
+  "splitter-cap-1": {
+    "watertight": true,
+    "components": 1,
+    "triangles": 364,
+    "bounds_mm": [
+      [
+        -28.799999237060547,
+        -19.100000381469727,
+        6.349999904632568
+      ],
+      [
+        -23.600000381469727,
+        -13.924357414245605,
+        8.550000190734863
+      ]
+    ],
+    "volume_mm3": 36.588103787316335
+  },
+  "splitter-cap-2": {
+    "watertight": true,
+    "components": 1,
+    "triangles": 364,
+    "bounds_mm": [
+      [
+        -5.800000190734863,
+        -19.100000381469727,
+        6.349999904632568
+      ],
+      [
+        -0.6000000238418579,
+        -13.924358367919922,
+        8.550000190734863
+      ]
+    ],
+    "volume_mm3": 36.58810240007292
+  },
+  "red_board_mount": {
+    "source": "supplier orthographic image scaled by 21.6 x 12.8 mm outline",
+    "pitch_mm": 16.8,
+    "connector_edge_inset_mm": 2.3,
+    "hole_diameter_estimate_mm": [
+      3.3,
+      3.5
+    ],
+    "pitch_uncertainty_estimate_mm": 0.3,
+    "peg_diameter_mm": 2.4,
+    "contact_z_mm": 6.15,
+    "pcb_top_z_mm": 6.0,
+    "physical_verification": false
+  },
+  "splitter_hold_down": {
+    "type": "two removable split push-fit caps",
+    "lid_posts_removed": true,
+    "cap_outer_diameter_mm": 5.2,
+    "nominal_bore_mm": 2.1,
+    "peg_diameter_mm": 2.2,
+    "cap_height_mm": 2.2,
+    "cap_bottom_z_mm": 6.35,
+    "cap_top_z_mm": 8.55,
+    "slot_width_mm": 0.7,
+    "physical_fit_verified": false
+  },
+  "antenna_clearance": {
+    "seat_envelope_diameter_mm": 5.2,
+    "checked_span_mm": 48,
+    "seat_center_mm": [
+      0.5,
+      -16.1,
+      16.9
+    ],
+    "insertion_depth_mm": 7.5,
+    "note": "nominal envelope inferred from original clips, actual antenna/cable dimensions unknown",
+    "base_and_caps_clear": true
   },
   "nominal_fit_checks": "PCB envelopes with holes clear plastic; cap clears base; actual parts need fit test",
   "port_reference": {

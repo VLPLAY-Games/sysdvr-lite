@@ -53,15 +53,12 @@ for x,y in opi:
  features += [box([6.8,5.4,1.6],(np.sign(x)*31,y,10.6)),cyl(2.7,1.6,(x,y,10.6)),cyl(1.15,2.3,(x,y,12.55)),wedge(np.sign(x)*26.3,np.sign(x)*33.1,3.0,9.8,y-2.7,y+2.7)]
 # Lower splitter supports: 23 mm nominal hole pitch; pegs are provisional.
 for x in [-26.2,-3.2]:
- features += [cyl(2.7,3.0,(x,-16.5,3.1)),cyl(1.1,2.0,(x,-16.5,5.6))]
-# Power PCB side-by-side with splitter. Slip-in edge rails, no assumed hole pitch.
+ features += [cyl(2.7,3.0,(x,-16.5,3.1)),cyl(1.1,4.0,(x,-16.5,6.6))]
+# Red board hole positions estimated from orthographic supplier image.
+# 16.8 mm pitch, 2.3 mm inset from connector-side edge; fit prototype only.
+red_holes=[(10.2,16.9),(27.0,16.9)]
 features += [box([23.2,16.8,2.9],(18.6,13.6,2.95))]
-for x in [7.0,30.2]:
- features += [box([1.2,14.4,3],(x,12.8,5.9)),box([2.4,14.4,1],(x,12.8,7.4))]
-# 45-degree underside of narrow retaining lips.
-features += [wedge(8.2,7.6,6.3,6.9,5.6,20.0),wedge(29.0,29.6,6.3,6.9,5.6,20.0)]
-# Back stop; insert red PCB from front before final fit.
-features += [box([23.2,1.2,3],(18.6,5.6,5.9))]
+for x,y in red_holes:features += [cyl(1.2,2.5,(x,y,5.65))]
 base=union([base,*features])
 base=sub(base,[rounded_port(10.4,5.6,6,(18.6,22,7.0),1.5),rounded_port(13.4,6.2,6,(20.175,22,13.8),1.2),rounded_port(11.5,7,7,(-14.7,-22,7.5),1.5),rounded_port(17,4.8,6,(-34.5,0,11.9),1.0,axis='x')])
 # Friction cap; bosses hold board down onto support shelves, no board screws.
@@ -72,9 +69,21 @@ for x,y in opi:
  press.append(sub(cyl(2.7,7.7,(x,y,-3.85)),[cyl(1.4,10,(x,y,-4))]))
 # Antenna clips derived from the original user-supplied case.
 clips=[tm.load(P/'assets'/'antenna-clips.stl')]
-lid=union([lid,rim,*press,*clips])
+# Removable split retaining caps instead of tall lid posts: antenna path stays clear.
+split_caps=[]
+for x in [-26.2,-3.2]:
+ cap=sub(cyl(2.6,2.2,(x,-16.5,7.45)),[cyl(1.05,4,(x,-16.5,7.45)),box([.7,4,4],(x,-14.5,7.45))])
+ split_caps.append(cap)
+red_press=[]
+red_contact_z=6.15
+for x,y in red_holes:
+ h=H-red_contact_z+.2
+ pillar=cyl(2.6,h,(x,y,red_contact_z-H+h/2))
+ pillar=sub(pillar,[box([8,8,40],(x,11.6,-8)),cyl(1.5,2.2,(x,y,6.7-H))])
+ red_press.append(pillar)
+lid=union([lid,rim,*press,*clips,*red_press])
 lid=sub(lid,[box([3,24,5],(x,0,0)) for x in np.arange(-21,22,6)])
-meshes={'base':base,'lid':lid}
+meshes={'base':base,'lid':lid,'splitter-cap-1':split_caps[0],'splitter-cap-2':split_caps[1]}
 # Flat print layouts, no printer profiles; three separate objects.
 layouts={};report={}
 for name,m in meshes.items():
@@ -84,7 +93,7 @@ for name,m in meshes.items():
  if name=='lid':q.apply_transform(tm.transformations.rotation_matrix(np.pi,[1,0,0]))
  q.apply_translation([0,0,-q.bounds[0,2]])
  q.export(P/(name+'.stl'))
- offset={'base':(46,34),'lid':(46,105),'power-board-bracket':(115,34)}[name]
+ offset={'base':(46,34),'lid':(46,105),'splitter-cap-1':(125,35),'splitter-cap-2':(110,45)}[name]
  q.apply_translation([*offset,0]);layouts[name]=q
  report[name]={'watertight':bool(m.is_watertight),'components':len(m.split()),'triangles':len(m.faces),'bounds_mm':m.bounds.tolist(),'volume_mm3':float(m.volume)}
 proxies={'opi':box([65,30,1.2],(0,0,12.0)),
@@ -92,6 +101,7 @@ proxies={'opi':box([65,30,1.2],(0,0,12.0)),
          'power':box([21.6,12.8,1.6],(18.6,12.8,5.2))}
 # Clear holes in proxy PCBs for locating pegs.
 proxies['opi']=sub(proxies['opi'],[cyl(1.375,5,(x,y,12.0)) for x,y in opi])
+proxies['power']=sub(proxies['power'],[cyl(1.65,5,(x,y,5.2)) for x,y in red_holes])
 proxies['splitter']=sub(proxies['splitter'],[cyl(1.375,5,(x,-16.5,5.4)) for x in [-26.2,-3.2]])
 for name,m in proxies.items():
  overlap=tm.boolean.intersection([base,m],engine='manifold')
@@ -104,6 +114,22 @@ for name,m in proxies.items():
  overlap=tm.boolean.intersection([assembly_lid,m],engine='manifold')
  assert not len(overlap.faces) or abs(overlap.volume)<.01,('lid hits',name,overlap.volume)
 assert abs(H+1.6-22)<1e-6
+report['red_board_mount']={'source':'supplier orthographic image scaled by 21.6 x 12.8 mm outline','pitch_mm':16.8,'connector_edge_inset_mm':2.3,'hole_diameter_estimate_mm':[3.3,3.5],'pitch_uncertainty_estimate_mm':.3,'peg_diameter_mm':2.4,'contact_z_mm':6.15,'pcb_top_z_mm':6.0,'physical_verification':False}
+# Check the continuous antenna envelope AND a straight insertion corridor.
+antenna=cyl(2.6,48,(0,0,0))
+antenna.apply_transform(tm.transformations.rotation_matrix(np.pi/2,[0,1,0]))
+antenna.apply_translation([.5,-16.1,H-3.5])
+insertion=box([48,5.2,7.5],(.5,-16.1,H-3.5-3.75))
+for m in [base,*split_caps]:
+ for env in [antenna,insertion]:
+  q=tm.boolean.intersection([m,env],engine='manifold')
+  assert not len(q.faces) or abs(q.volume)<.01,('antenna/cap conflict',q.volume)
+for cap in split_caps:
+ for name,m in proxies.items():
+  q=tm.boolean.intersection([cap,m],engine='manifold')
+  assert not len(q.faces) or abs(q.volume)<.01,('cap/PCB conflict',name,q.volume)
+report['splitter_hold_down']={'type':'two removable split push-fit caps','lid_posts_removed':True,'cap_outer_diameter_mm':5.2,'nominal_bore_mm':2.1,'peg_diameter_mm':2.2,'cap_height_mm':2.2,'cap_bottom_z_mm':6.35,'cap_top_z_mm':8.55,'slot_width_mm':.7,'physical_fit_verified':False}
+report['antenna_clearance']={'seat_envelope_diameter_mm':5.2,'checked_span_mm':48,'seat_center_mm':[.5,-16.1,H-3.5],'insertion_depth_mm':7.5,'note':'nominal envelope inferred from original clips, actual antenna/cable dimensions unknown','base_and_caps_clear':True}
 report['nominal_fit_checks']='PCB envelopes with holes clear plastic; cap clears base; actual parts need fit test'
 # Standard 3MF model archive, mm units; no inherited printer/gcode settings.
 ns='http://schemas.microsoft.com/3dmanufacturing/core/2015/02';ET.register_namespace('',ns)
