@@ -1,0 +1,18 @@
+{
+  "drivers/clk/sunxi-ng/ccu-sun8i-de2.c": {
+    "before": "cf6d2e2498c2b2ae1d6afdf4a4c7073a88dedbee365754525fea091fbba66e05",
+    "after": "6412ac3b62ac73ccafb2fea6c9578c571171eaba59c37724aed65e56c4db2604"
+  },
+  "drivers/gpu/drm/sun4i/sun50i_planes.c": {
+    "before": "c1e81f085eca3e2d7caa435dfb0823afd19b1f5403d39643281196b9fa273ad7",
+    "after": "73a22b98555bb187f0e0eb09dfb499cb9efab0ec6d41f4c3eaaa927688145c8d"
+  },
+  "drivers/gpu/drm/sun4i/sun8i_mixer.h": {
+    "before": "66159b4bdb5d81db01d928b656b19e91c20cdd6ea848b6a3e6b2473b2217f668",
+    "after": "f08544f84aa896d808ebed451f2a515a51e425728de332911282f92ebd6baa87"
+  },
+  "drivers/gpu/drm/sun4i/sun8i_vi_scaler.c": {
+    "before": "e0fb314b616274fff6197776b192cf8dc79c74158657b008ee088708c2709f21",
+    "after": "9d4dcc8d933bf78579a2b4c75cdf438c49a0232079b9bb44fcdba1a22f7f471d"
+  }
+}

@@ -1,3 +1,5 @@
+diff --git a/common/config_ini.hpp b/common/config_ini.hpp
+index 8e871ed..e251aaa 100644
 --- a/common/config_ini.hpp
 +++ b/common/config_ini.hpp
 @@ -8,6 +8,7 @@
@@ -8,7 +10,7 @@
  
  namespace sftini {
  
-@@ -57,7 +58,17 @@
+@@ -57,7 +58,17 @@ namespace sftini {
      }
  
      inline bool Set(const char *key, const char *value) {
@@ -26,31 +28,33 @@
          const std::string line = std::string(key) + " = " + value;
          size_t end = 0;
          const size_t i = FindKey(s, key, &end);
-@@ -65,6 +76,12 @@
-         else {
+@@ -66,6 +77,12 @@ namespace sftini {
              if (!s.empty() && s.back() != '\n') { s += '\n'; }
              s += line + "\n";
-+        }
+         }
 +        if(profile>=0) {
 +            const std::string resolution=std::string("max_resolution = ")+(sft::dock::Profile720(profile)?"720":"1080");
 +            size_t e=0;const size_t at=FindKey(s,"max_resolution",&e);
 +            if(at==std::string::npos)s+=resolution+"\n";
 +            else s.replace(at,e-at,resolution);
-         }
++        }
          FILE *f = std::fopen(Path, "wb");
          if (f == nullptr) { return false; }
+         const bool ok = std::fwrite(s.data(), 1, s.size(), f) == s.size();
+diff --git a/manager/Makefile b/manager/Makefile
+index 8716fca..c9dec48 100644
 --- a/manager/Makefile
 +++ b/manager/Makefile
-@@ -46,7 +46,7 @@
+@@ -46,7 +46,7 @@ ROMFS		:=
  
  APP_TITLE   := Switch Frame Tap
  APP_AUTHOR  := TomasUribe
--APP_VERSION := 0.7.23
-+APP_VERSION := 0.7.23-dock-usb1
+-APP_VERSION := 0.7.26
++APP_VERSION := 0.7.26-dock-usb1
  ICON        := icon.jpg
  
  #---------------------------------------------------------------------------------
-@@ -65,7 +65,7 @@
+@@ -65,7 +65,7 @@ ASFLAGS	:=	-g $(ARCH)
  LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
  
  LIBS	:=	`$(PREFIX)pkg-config --libs sdl2 SDL2_ttf SDL2_image` \
@@ -59,6 +63,9 @@
  
  #---------------------------------------------------------------------------------
  # list of directories containing libraries, this must be the top level containing
+diff --git a/manager/source/extras.hpp b/manager/source/extras.hpp
+deleted file mode 100644
+index 0d6c5bd..0000000
 --- a/manager/source/extras.hpp
 +++ /dev/null
 @@ -1,345 +0,0 @@
@@ -407,13 +414,17 @@
 -    }
 -
 -}
+diff --git a/manager/source/main.cpp b/manager/source/main.cpp
+index 906bcf7..b5a9b32 100644
 --- a/manager/source/main.cpp
 +++ b/manager/source/main.cpp
-@@ -31,17 +31,14 @@
+@@ -31,18 +31,15 @@
  #include <vector>
  #include <functional>
  #include "../../common/sound_patch.hpp"
+-#include "../../tier4/applet-mitm/source/stream_volume.hpp"
 +#include "../../tier4/applet-mitm/source/dock_profile.hpp"
++#include "../../tier4/applet-mitm/source/dock_volume.hpp"
  #include "../../tier4/applet-mitm/source/shot_buttons.hpp"
 -#ifdef SFT_PREVIEW
 -#include "preview_extras.hpp"   /* tools/manager-preview: the PC preview's stand-ins */
@@ -425,12 +436,12 @@
  
  namespace {
  
--    constexpr const char *AppVersion  = "0.7.23";
-+    constexpr const char *AppVersion  = "0.7.23-dock-usb1";
+-    constexpr const char *AppVersion  = "0.7.26";
++    constexpr const char *AppVersion  = "0.7.26-dock-usb1";
      constexpr u64 ModuleTid           = 0x0100000000000C20ull;
      constexpr const char *ModuleDir   = "sdmc:/atmosphere/contents/0100000000000C20";
      constexpr const char *ModuleNsp   = "sdmc:/atmosphere/contents/0100000000000C20/exefs.nsp";
-@@ -198,9 +195,6 @@
+@@ -199,9 +196,6 @@ namespace {
      /* ---- settings (config.ini) ------------------------------------------ */
  
      const char *const QualityNames[]  = { "High", "Medium", "Low" };
@@ -440,7 +451,7 @@
      const char *const QualityKeys[]   = { "high", "medium", "low" };
      const int KeyframeFrames[]        = { 30, 60, 120, 240 };
      const char *const KeyframeNames[] = { "Every 0.5 s", "Every second", "Every 2 s", "Every 4 s" };
-@@ -211,7 +205,7 @@
+@@ -212,7 +206,7 @@ namespace {
      struct Settings {
          int quality = 0;        /* index into QualityKeys */
          int keyframe = 1;       /* index into KeyframeFrames */
@@ -449,7 +460,16 @@
          bool scale1080 = false;
          bool mem_boost = false;   /* v0.7.20: memory at 1600 MHz while streaming */   /* v0.7.20 (#65): docked pictures between 720p and 1080p go up to 1080p */
          int delay = 2;          /* index into DelaySeconds */
-@@ -230,8 +224,6 @@
+@@ -221,7 +215,7 @@ namespace {
+         int shot_combo = 0;     /* index into ComboNames */
+         uint32_t shot_mask = 0;   /* v0.7.11: the custom combo's buttons (HidNpadButton bits 0-15) */
+         bool shot_capture = false;/* v0.7.11: ...and the Capture button */
+-        unsigned volume = 100;  /* PR #121: stream_volume, the streamed sound only */
++        unsigned volume = 100;
+         bool audio = true;      /* v0.3 */
+         bool shot_album = false;  /* v0.7.11: screenshots next to the system's (Album) */
+         bool detach_home = true;  /* v0.7.11 (PR #13): end the stream on HOME; kept when saving */
+@@ -232,8 +226,6 @@ namespace {
          bool overlays = false;    /* v0.7.14: the system overlays in the stream (beta); from the next boot */
          bool hb_docked = false;   /* v0.7.18: homebrew is told the console is docked (1080p); the next app started */
          bool viewer_input = false;/* v0.7.20: a controller on the viewer's PC plays the console; right away */
@@ -458,7 +478,7 @@
      };
  
      bool IniGet(const std::string &ini, const char *key, std::string *out) {
-@@ -269,7 +261,8 @@
+@@ -271,7 +263,8 @@ namespace {
          std::string v;
          if (IniGet(ini, "quality", &v)) { for (int i = 0; i < 3; ++i) { if (v == QualityKeys[i]) { s.quality = i; } } }
          if (IniGet(ini, "keyframe_interval", &v)) { for (int i = 0; i < 4; ++i) { if (std::atoi(v.c_str()) == KeyframeFrames[i]) { s.keyframe = i; } } }
@@ -468,7 +488,14 @@
          if (IniGet(ini, "scale_to_1080", &v)) { s.scale1080 = v == "1"; }
          if (IniGet(ini, "memory_boost", &v)) { s.mem_boost = v == "1"; }
          if (IniGet(ini, "start_delay", &v)) { for (int i = 0; i < 5; ++i) { if (std::atoi(v.c_str()) == DelaySeconds[i]) { s.delay = i; } } }
-@@ -285,11 +278,7 @@
+@@ -282,17 +275,13 @@ namespace {
+         if (IniGet(ini, "screen_off", &v)) { s.screen_off = v == "1"; }
+         if (IniGet(ini, "early_collect", &v) && (v == "0" || v == "1" || v == "ab")) { s.early = v; }
+         if (IniGet(ini, "usb_keyframe_interval", &v) && !v.empty() && v.find_first_not_of("0123456789") == std::string::npos && v.size() <= 3 && std::atoi(v.c_str()) <= 250) { s.usb_gop = std::atoi(v.c_str()); }
+-        if (IniGet(ini, "stream_volume", &v)) { s.volume = sft::volume::Parse(v.c_str()); }
++        if (IniGet(ini,"stream_volume",&v))s.volume=sft::volume::Parse(v.c_str());
+         if (IniGet(ini, "audio", &v)) { s.audio = v != "0"; }
+         if (IniGet(ini, "home_menu", &v)) { s.home_menu = v == "1"; }
          if (IniGet(ini, "overlays", &v)) { s.overlays = v == "1"; }
          if (IniGet(ini, "homebrew_docked", &v)) { s.hb_docked = v == "1"; }
          if (IniGet(ini, "viewer_input", &v)) { s.viewer_input = v == "1"; }
@@ -480,7 +507,7 @@
          if (IniGet(ini, "screenshot_buttons", &v)) { const int k = std::atoi(v.c_str()); if (k >= 0 && k <= ComboCustom) { s.shot_combo = k; } }
          if (IniGet(ini, "screenshot_custom", &v)) { s.shot_mask = sft::shotbuttons::Parse(v.c_str(), &s.shot_capture); }
          return s;
-@@ -313,6 +302,7 @@
+@@ -316,6 +305,7 @@ namespace {
              "usb_keyframe_interval = %d\n"
              "# max_resolution: 1080 (native) | 720\n"
              "max_resolution = %s\n"
@@ -488,10 +515,21 @@
              "# scale_to_1080: 1 = a docked picture between 720p and 1080p (Super Mario Odyssey's 1600x900) is scaled up\n"
              "#                to 1080p instead of down to 720p - more bandwidth and a frame more latency. Next stream.\n"
              "scale_to_1080 = %d\n"
-@@ -340,10 +330,6 @@
+@@ -337,18 +327,14 @@ namespace {
+             "screenshot_location = %s\n"
+             "# detach_on_home: 1 = pressing HOME ends the stream and frees its memory | 0 = keep showing the paused game\n"
+             "detach_on_home = %d\n"
+-            "# screen_off: 1 = the console's screen goes dark while a stream runs (back on when it stops, or with HOME)\n"
++            "# screen_off: 1 = keep the console display off across game/HOME transitions; restore on USB disconnect or stream disable\n"
+             "screen_off = %d\n"
+             "# early_collect: 1 = send a finished 1080p frame without waiting for the next one | 0 = the old way | ab = test both\n"
              "early_collect = %s\n"
-             "# audio: 1 = send the game's sound to the PC viewer\n"
+-            "# audio: 1 = send the game's sound to the PC viewer\n"
++            "# audio: 1 = send game and supported system-menu audio over USB\n"
              "audio = %d\n"
+-            "# stream_volume: the streamed sound only, 0-100 in steps of 5; the console's speakers are unchanged\n"
++            "# stream_volume: USB audio only, 0..100 in steps of 5\n"
+             "stream_volume = %u\n"
 -            "# connection: usb (the PC viewer over USB) | webcam (a USB camera for OBS; no sound) |\n"
 -            "#             webcam-any (an uncompressed USB camera for any camera app; no sound) |\n"
 -            "#             network (the PC viewer over Wi-Fi or the dock's LAN port - play docked). Read at boot.\n"
@@ -499,7 +537,7 @@
              "# home_menu: 1 = also stream the HOME menu and the system applets when no game is on screen (beta). Read at boot.\n"
              "home_menu = %d\n"
              "# overlays: 1 = the volume bar, quick settings, power menu and Tesla/Ultrahand menus in the stream (beta). Read at boot.\n"
-@@ -353,11 +339,10 @@
+@@ -358,11 +344,10 @@ namespace {
              "homebrew_docked = %d\n"
              "# viewer_input: 1 = a controller, keyboard or mouse on the PC plays the Switch through the PC viewer (an extra Pro Controller, beta)\n"
              "viewer_input = %d\n"
@@ -509,12 +547,12 @@
 +            "# USB-only dock build; online updates are not included.\n",
 +            QualityKeys[s.quality], KeyframeFrames[s.keyframe], s.usb_gop, sft::dock::Profile720(s.profile) ? "720" : "1080", sft::dock::ProfileKeys[s.profile], s.scale1080 ? 1 : 0, s.mem_boost ? 1 : 0,
              DelaySeconds[s.delay], s.any_fw ? 1 : 0, s.shot ? 1 : 0, s.shot_combo, custom, s.shot_album ? "album" : "app", s.detach_home ? 1 : 0, s.screen_off ? 1 : 0, s.early.c_str(),
--            s.audio ? 1 : 0, ConnKeys[s.conn], s.home_menu ? 1 : 0, s.overlays ? 1 : 0, s.hb_docked ? 1 : 0, s.viewer_input ? 1 : 0, s.update_betas ? 1 : 0);
-+            s.audio ? 1 : 0, s.home_menu ? 1 : 0, s.overlays ? 1 : 0, s.hb_docked ? 1 : 0, s.viewer_input ? 1 : 0);
+-            s.audio ? 1 : 0, s.volume, ConnKeys[s.conn], s.home_menu ? 1 : 0, s.overlays ? 1 : 0, s.hb_docked ? 1 : 0, s.viewer_input ? 1 : 0, s.update_betas ? 1 : 0);
++            s.audio ? 1 : 0, s.volume, s.home_menu ? 1 : 0, s.overlays ? 1 : 0, s.hb_docked ? 1 : 0, s.viewer_input ? 1 : 0);
          std::fclose(f);
          return true;
      }
-@@ -417,8 +402,6 @@
+@@ -422,8 +407,6 @@ namespace {
  
      bool g_open_gallery = false;
      bool g_record_combo = false;   /* v0.7.11: the custom screenshot combo's recording screen */
@@ -523,7 +561,7 @@
  
      struct App {
          Settings set = LoadSettings();
-@@ -428,18 +411,12 @@
+@@ -433,18 +416,12 @@ namespace {
          size_t shot_files = 0, excluded = 0;
          bool confirm_clear = false;
          sftsound::State sound = sftsound::State::Missing;   /* v0.7.4: the bundled dvr-patches */
@@ -542,7 +580,7 @@
          std::vector<Page> pages;
          int page = 0;
          bool in_content = false;    /* the keys move in the page (else in the sidebar) */
-@@ -517,20 +494,10 @@
+@@ -522,20 +499,10 @@ namespace {
          }
  
          /* v0.4: the mode this boot is in (the sysmodule's word), else config.ini */
@@ -565,7 +603,7 @@
  
          /* the status card: what the sysmodule is doing, and what to do next */
          std::string StateTitle() {
-@@ -568,15 +535,12 @@
+@@ -573,15 +540,12 @@ namespace {
                  case 1: return "Turn on \"Stream to PC\" below to stream again.";
                  case 2:
                      if (RunningWebcam()) { return "Open a camera app on the PC (OBS, Camera, a browser) and pick Switch Frame Tap."; }
@@ -583,7 +621,7 @@
                      return b;
                  case 5: return "Restart the console to stream again.";
                  case 6: return "Live mode is not on in the test arm file.";
-@@ -593,14 +557,7 @@
+@@ -598,14 +562,7 @@ namespace {
              return st.state == 1 ? ui::Faint : ui::Acc;
          }
  
@@ -599,7 +637,7 @@
  
          bool StreamOn() { return have_status ? st.enabled != 0 : stream_file_on; }
  
-@@ -677,23 +634,6 @@
+@@ -682,36 +639,16 @@ namespace {
              /* ---- Stream ---- */
              {
                  Page p{ "Stream", {} };
@@ -620,10 +658,62 @@
 -                    "app over Wi-Fi or the dock's LAN port, so you can play docked; set the viewer to Network too. A LAN adapter "
 -                    "or strong 5 GHz Wi-Fi at Medium quality works best. Changes need a restart.",
 -                    [this] { return (have_status && RunningConn() != set.conn) ? ui::Warn : ui::Ink; }));
+-                p.rows.push_back(Choice("Stream volume", [this] { return std::to_string(set.volume) + "%"; },
++                p.rows.push_back(Choice("Stream volume", [this] { return std::to_string(set.volume)+"%"; },
+                     [this](int d) {
+-                        const unsigned previous = set.volume;
+-                        set.volume = static_cast<unsigned>(std::clamp(static_cast<int>(set.volume) + (d > 0 ? 5 : -5), 0, 100));
+-                        if (!SaveSettings(set)) { set.volume = previous; Toast("Could not write config.ini"); return; }
+-                        bool applied = false;
+-                        if (SftapConnect()) { const u32 v = set.volume; applied = R_SUCCEEDED(serviceDispatchIn(&g_sftap, 5, v)); }
+-                        Toast(applied ? "Stream volume applied" : "Saved - used from the next stream");
+-                    }, "How loud the game's sound is in the viewer, in steps of 5%. The console's own speakers are unchanged."));
++                        set.volume=static_cast<unsigned>(std::clamp(static_cast<int>(set.volume)+(d>0?5:-5),0,100));
++                        if(!SaveSettings(set)){Toast("Could not write config.ini");return;}
++                        if(SftapConnect()){const u32 v=set.volume;serviceDispatchIn(&g_sftap,5,v);}
++                        Toast("Stream volume saved");
++                    }, "USB audio level only. 0% mutes, 100% preserves original samples. No extra audio buffering."));
                  p.rows.push_back(Toggle("Game audio", [this] { return set.audio; }, [this](int) { set.audio = !set.audio; Saved(); },
-                     "Sends the game's sound to the PC viewer (M in the viewer mutes it). It comes from the console's own video "
-                     "recorder, as with SysDVR - games that turn video capture off have no sound in the stream unless "
-@@ -757,10 +697,10 @@
+-                    "Sends the game's sound to the PC viewer (M in the viewer mutes it). It comes from the console's own video "
+-                    "recorder, as with SysDVR - games that turn video capture off have no sound in the stream unless "
+-                    "\"Sound in no-record games\" is on. Webcam mode has no sound: a USB camera cannot carry it from the Switch.",
++                    "Sends audio over USB to the dock. Uses the console recorder when available and an audio-output "
++                    "capture fallback for games without recording support. System-menu audio is available when HOME streaming is enabled.",
+                     [this] {
+                         if (!set.audio || !have_status || st.version < 4) { return std::string(); }
+                         switch (st.reserved & 0xFF) {
+@@ -729,16 +666,14 @@ namespace {
+                         if (sftsound::Set(on)) { sound_changed = !sound_changed; Toast(on ? "On - restart the console to apply" : "Off - restart the console to apply"); }
+                         else { Toast("Could not change it - check the SD card"); }
+                     },
+-                    "Some games turn the console's video recorder off (Super Smash Bros. Ultimate, for one), and with it the "
+-                    "sound the stream gets. This turns on dvr-patches (by exelix11, bundled): they let the recorder run for "
+-                    "every game, so their sound comes through. Off by default; a restart applies it. Turn it off again if a "
+-                    "game crashes with it on (a crash report for 0100000000000023).",
++                    "Optional dvr-patches enable the console recorder in games that disable it. Keep off for normal use: "
++                    "this build also captures audio without these patches. Keep OFF for The Witcher 3: the AM patch can "
++                    "cause crashes during loading. Changing this option requires a console restart.",
+                     [this] { return sound == sftsound::State::Missing ? std::string("Not installed") : sound_changed ? std::string("Restart to apply") : std::string(); },
+                     [] { return ui::Warn; }));
+                 p.rows.push_back(Toggle("Screen off while streaming", [this] { return set.screen_off; }, [this](int) { set.screen_off = !set.screen_off; Saved(); },
+-                    "Turns the Switch's own screen dark while the stream runs, to save battery when you play on the PC. "
+-                    "It comes back on the moment the stream stops: close the viewer, press HOME, or switch the stream "
+-                    "off. Handheld only - a TV is not affected."));
++                    "Keeps the Switch display off while streaming to the USB dock, including game / HOME transitions. "
++                    "The display returns when USB disconnects or streaming is disabled. Does not change the HDMI display."));
+                 p.rows.push_back(Action("Apps never streamed", [this] {
+                         char b[32];
+                         std::snprintf(b, sizeof(b), confirm_clear ? "Press A to clear" : excluded == 1 ? "1 app" : "%zu apps", excluded);
+@@ -764,17 +699,16 @@ namespace {
+                 Page p{ "Picture", {} };
+                 p.rows.push_back(Choice("Quality", [this] { return std::string(QualityNames[set.quality]); },
+                     [this](int d) { set.quality = (set.quality + (d > 0 ? 1 : 2)) % 3; Saved(); },
+-                    "High is the sharpest picture: about 80 Mbps in a fast 1080p race, so a recording from the PC viewer "
+-                    "takes about 600 MB a minute. Medium is roughly half that and Low about a third, still clean. "
+-                    "Calm games and 720p need much less. Lower it if the stream stutters on a slow cable or PC."));
++                    "Sets encoder quality and USB bandwidth. High preserves more detail; Medium and Low reduce bitrate. "
++                    "Actual bitrate depends on resolution, frame rate and scene motion. Lower it if USB bandwidth is limited."));
+                 p.rows.push_back(Choice("Keyframes", [this] { return std::string(KeyframeNames[set.keyframe]); },
                      [this](int d) { set.keyframe = (set.keyframe + (d > 0 ? 1 : 3)) % 4; Saved(); },
                      "A keyframe is a complete picture; the frames between only carry changes. More keyframes recover faster "
                      "from a glitch, fewer save bandwidth."));
@@ -638,7 +728,16 @@
                  p.rows.push_back(Toggle("Faster memory while streaming", [this] { return set.mem_boost; },
                      [this](int) { set.mem_boost = !set.mem_boost; Saved(); },
                      "Runs the console's memory at 1600 MHz - the docked speed - while a stream runs, so heavy games are "
-@@ -850,64 +790,11 @@
+@@ -840,7 +774,7 @@ namespace {
+                     [this](int) { set.home_menu = !set.home_menu; SavedForBoot("apply it"); },
+                     "Also streams the HOME menu and the system screens when no game is on screen: the HOME menu itself, "
+                     "System Settings, the user picker, Controllers, My Page, the Album and the Homebrew Menu. "
+-                    "No sound outside games yet.",
++                    "Includes system-menu audio. HOME is captured at native 720p with a 60 FPS target, independently of the game profile.",
+                     [this] { return (have_status && RunningHomeMenu() != set.home_menu) ? std::string("Restart to apply") : std::string(); },
+                     [] { return ui::Warn; }));
+                 p.rows.push_back(Toggle("Stream the overlays", [this] { return set.overlays; },
+@@ -864,7 +798,7 @@ namespace {
                      [this](int) { set.viewer_input = !set.viewer_input; Saved(); },
                      "A controller, the keyboard or the mouse of the PC play the Switch through the PC viewer, and a controller on the "
                      "phone or TV through the Android app: they show up here as one more Pro Controller while the viewer is open, "
@@ -647,10 +746,10 @@
                      "Which of them play, and what each key does, is set in the viewer's Controller menu (top left, or G) "
                      "and in the Android app's Settings. "
                      "If a game only listens to one controller, pick it in Controllers > Change Grip/Order. "
-                     "The viewer needs version 0.7.20 or later."));
--                pages.push_back(std::move(p));
--            }
--
+@@ -872,59 +806,6 @@ namespace {
+                 pages.push_back(std::move(p));
+             }
+ 
 -            /* ---- Extras (v0.7.5: the optional tools, from their authors' GitHub releases) ---- */
 -            {
 -                Page p{ "Extras", {} };
@@ -701,10 +800,13 @@
 -                      "booting with Hekate, the boot entry needs kip1=atmosphere/kips/hoc.kip and secmon=atmosphere/exosphere.bin. "
 -                      "An update replaces hoc.kip, which holds its settings: save them again in its overlay afterwards. "
 -                      "Pick sys-clk or Horizon OC, not both. From github.com/Horizon-OC/Horizon-OC.");
-                 pages.push_back(std::move(p));
-             }
- 
-@@ -948,56 +835,11 @@
+-                pages.push_back(std::move(p));
+-            }
+-
+             /* ---- Setup ---- */
+             {
+                 Page p{ "Setup", {} };
+@@ -962,56 +843,11 @@ namespace {
                  pages.push_back(std::move(p));
              }
  
@@ -762,7 +864,7 @@
                  p.rows.push_back(Info("Source code", [] { return std::string("github.com/TomasUribe/switch-frame-tap"); }, nullptr,
                      "Free and open source (GPL-2.0). Bug reports and ideas: the GitHub issues, or the GBAtemp thread."));
                  p.rows.push_back(Info("If something goes wrong", [] { return std::string("Hold Volume Up at boot"); }, nullptr,
-@@ -1021,7 +863,7 @@
+@@ -1035,7 +871,7 @@ namespace {
          Page &Cur() { return pages[page]; }
          const Row *CurRow() { Page &p = Cur(); return (in_content && p.sel >= 0) ? &p.rows[p.sel] : nullptr; }
  
@@ -771,7 +873,7 @@
  
          void GoPage(int i) {
              Unconfirm();
-@@ -1088,7 +930,6 @@
+@@ -1102,7 +938,6 @@ namespace {
          if (a.RunningHomeMenu()) { cx += ui::Chip("HOME menu", cx, cy, ui::Good) + 8; }
          if (a.RunningOverlays()) { cx += ui::Chip("Overlays", cx, cy, ui::Good) + 8; }
          if (!a.StreamOn() && a.installed) { cx += ui::Chip("Stream off", cx, cy, ui::Faint) + 8; }
@@ -779,7 +881,7 @@
          if (streaming) {
              char b[32];
              std::snprintf(b, sizeof(b), "%u.%u", a.st.fps_x10 / 10, a.st.fps_x10 % 10);
-@@ -1494,62 +1335,11 @@
+@@ -1508,62 +1343,11 @@ namespace {
      }
  
      /* v0.7.5: a Get extras download, with its progress on screen; B cancels */
@@ -844,7 +946,7 @@
  
      /* touch on the main screen: a tap (lifted where it went down) acts; a
       * drag scrolls the page */
-@@ -1586,7 +1376,6 @@
+@@ -1600,7 +1384,6 @@ namespace {
  int main(int, char **) {
      plInitialize(PlServiceType_User);
      pmdmntInitialize();
@@ -852,7 +954,7 @@
      splInitialize();
  
      padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-@@ -1681,8 +1470,6 @@
+@@ -1695,8 +1478,6 @@ int main(int, char **) {
              touch = {};
          }
  
@@ -861,7 +963,7 @@
          if (g_record_combo) { g_record_combo = false; RecordCombo(app, pad); touch = {}; continue; }
          if (g_open_gallery) {
              g_open_gallery = false;
-@@ -1696,7 +1483,6 @@
+@@ -1710,7 +1491,6 @@ int main(int, char **) {
      }
  
      g_gal.Drop();
@@ -869,7 +971,7 @@
      IMG_Quit();
      ui::FreeAll();
      TTF_Quit();
-@@ -1705,7 +1491,6 @@
+@@ -1719,7 +1499,6 @@ int main(int, char **) {
      SDL_Quit();
      if (g_sftap_open) { serviceClose(&g_sftap); }
      splExit();
@@ -877,20 +979,30 @@
      pmdmntExit();
      plExit();
      return 0;
+diff --git a/overlay/Makefile b/overlay/Makefile
+index 04d00e8..a941029 100644
 --- a/overlay/Makefile
 +++ b/overlay/Makefile
-@@ -39,7 +39,7 @@
+@@ -39,7 +39,7 @@ include $(DEVKITPRO)/libnx/switch_rules
  #---------------------------------------------------------------------------------
  
  APP_TITLE			:=		Switch Frame Tap
--APP_VERSION 	:= 		0.7.23
-+APP_VERSION 	:= 		0.7.23-dock-usb1
+-APP_VERSION 	:= 		0.7.26
++APP_VERSION 	:= 		0.7.26-dock-usb1
  
  TARGET		:=	switch-frame-tap
  BUILD		:=	build
+diff --git a/overlay/source/main.cpp b/overlay/source/main.cpp
+index ffa70c2..c25501e 100644
 --- a/overlay/source/main.cpp
 +++ b/overlay/source/main.cpp
-@@ -26,6 +26,7 @@
+@@ -22,11 +22,12 @@
+  */
+ #define TESLA_INIT_IMPL
+ #include <tesla.hpp>
+-#include "../../tier4/applet-mitm/source/stream_volume.hpp"
++#include "../../tier4/applet-mitm/source/dock_volume.hpp"
+ #include <cstdio>
  #include <cstring>
  #include "../../common/sound_patch.hpp"
  #include "../../common/config_ini.hpp"
@@ -898,7 +1010,7 @@
  
  namespace {
  
-@@ -232,7 +233,7 @@
+@@ -233,7 +234,7 @@ namespace {
          switch (st.state) {
              case LiveState_Starting:   return "Starting (waits for a game)";
              case LiveState_Off:        return "Off";
@@ -907,19 +1019,20 @@
              case LiveState_WaitGame:   return "Waiting for a game";
              case LiveState_Streaming:
                  std::snprintf(b, sizeof(b), "Streaming %ux%u, %u.%u fps", st.width, st.height, st.fps_x10 / 10, st.fps_x10 % 10);
-@@ -248,7 +249,7 @@
+@@ -249,7 +250,7 @@ namespace {
      class MainGui : public tsl::Gui {
          public:
              tsl::elm::Element *createUI() override {
--                auto *frame = new tsl::elm::OverlayFrame("Switch Frame Tap", "v0.7.23");
-+                auto *frame = new tsl::elm::OverlayFrame("Frame Tap USB Dock", "v0.7.23-dock-usb1");
+-                auto *frame = new tsl::elm::OverlayFrame("Switch Frame Tap", "v0.7.26");
++                auto *frame = new tsl::elm::OverlayFrame("Frame Tap USB Dock", "v0.7.26-dock-usb1");
                  auto *list = new tsl::elm::List();
  
                  list->addItem(new tsl::elm::CategoryHeader("Stream to PC"));
-@@ -270,6 +271,27 @@
+@@ -270,6 +271,27 @@ namespace {
+                     return false;
                  });
                  list->addItem(m_app);
-                 {
++                {
 +                    int profile=2;
 +                    tsl::hlp::doWithSDCardHandle([&] {
 +                        std::string value;
@@ -940,11 +1053,42 @@
 +                    list->addItem(item);
 +                }
 +
-+                {
+                 {
                      /* libtesla keeps sdmc unmounted: mount it around each access
                       * (v0.7.13-test2: the setting was applied but never saved) */
-                     std::string v;
-@@ -343,7 +365,7 @@
+@@ -290,21 +312,16 @@ namespace {
+ 
+                 list->addItem(new tsl::elm::CategoryHeader("Game sound"));
+                 {
+-                    /* PR #121: the streamed sound's level, Left/Right in steps of 5% */
+-                    unsigned volume = 100;
+-                    tsl::hlp::doWithSDCardHandle([&] { std::string v; if (sftini::Get("stream_volume", &v)) { volume = sft::volume::Parse(v.c_str()); } });
+-                    auto *item = new tsl::elm::ListItem("Stream volume", std::to_string(volume) + "%");
+-                    item->setClickListener([item, volume](u64 keys) mutable {
+-                        if (!(keys & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right))) { return false; }
+-                        const unsigned next = static_cast<unsigned>(std::max(0, std::min(100, static_cast<int>(volume) + ((keys & HidNpadButton_Left) ? -5 : 5))));
+-                        bool saved = false;
+-                        tsl::hlp::doWithSDCardHandle([&] { saved = sftini::Set("stream_volume", std::to_string(next).c_str()); });
+-                        if (saved) {
+-                            volume = next;
+-                            bool applied = false;
+-                            if (SftapConnect()) { const u32 v = volume; applied = R_SUCCEEDED(serviceDispatchIn(&g_sftap, 5, v)); }
+-                            item->setValue(std::to_string(volume) + "%" + (applied ? "" : " (saved)"));
+-                        }
++                    unsigned volume=100;
++                    tsl::hlp::doWithSDCardHandle([&] {std::string v;if(sftini::Get("stream_volume",&v))volume=sft::volume::Parse(v.c_str());});
++                    auto *item=new tsl::elm::ListItem("Stream volume",std::to_string(volume)+"%");
++                    item->setClickListener([item,volume](u64 keys) mutable {
++                        if(!(keys&(HidNpadButton_A|HidNpadButton_Left|HidNpadButton_Right)))return false;
++                        const int delta=(keys&HidNpadButton_Left)?-5:5;
++                        const unsigned next=static_cast<unsigned>(std::max(0,std::min(100,static_cast<int>(volume)+delta)));
++                        bool saved=false;
++                        tsl::hlp::doWithSDCardHandle([&] {saved=sftini::Set("stream_volume",std::to_string(next).c_str());});
++                        if(saved){volume=next;item->setValue(std::to_string(volume)+"%");if(SftapConnect()){const u32 v=volume;serviceDispatchIn(&g_sftap,5,v);}}
+                         return true;
+                     });
+                     list->addItem(item);
+@@ -364,7 +381,7 @@ namespace {
                      list->addItem(item);
                  }
                  list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer *r, s32 x, s32 y, s32 w, s32 h) {
@@ -953,6 +1097,8 @@
                      r->drawString(note, false, x + 15, y + 22, 16, r->a(tsl::style::color::ColorDescription));
                  }), 36);
  
+diff --git a/tier4/applet-mitm/applet-mitm.json b/tier4/applet-mitm/applet-mitm.json
+index 9975abe..edf88d6 100644
 --- a/tier4/applet-mitm/applet-mitm.json
 +++ b/tier4/applet-mitm/applet-mitm.json
 @@ -35,8 +35,6 @@
@@ -964,17 +1110,268 @@
          "sftap:s",
          "pm:shell",
          "appletOE",
+diff --git a/tier4/applet-mitm/source/applet_mitm_am.cpp b/tier4/applet-mitm/source/applet_mitm_am.cpp
+index efccca3..bf453e5 100644
+--- a/tier4/applet-mitm/source/applet_mitm_am.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_am.cpp
+@@ -1,9 +1,36 @@
+ #include "applet_mitm_am.hpp"
+ #include "applet_mitm_donor.hpp"
+ #include "applet_mitm_log.hpp"
++#include "applet_mitm_nv.hpp"
++#include "applet_mitm_sm.hpp"
+ 
+ namespace ams::mitm::applet {
+ 
++    namespace {
++        constinit std::atomic<u64> g_dock_focus_snapshot{0};
++        constinit os::SdkMutex g_dock_focus_lock;
++        /* Weak proxy tracking does not keep an app/session alive. No extra AM
++         * object or query is used until a receiver explicitly sends SFTM. */
++        std::weak_ptr<::Service> g_dock_proxy;
++        std::shared_ptr<::Service> g_dock_getter;
++        u64 g_dock_proxy_pid = 0;
++        u64 g_dock_getter_pid = 0;
++    }
++    void SetDockSourceEnabled(bool enabled) {
++        const bool previous = g_viewer_dock_source.exchange(enabled, std::memory_order_acq_rel);
++        if (!enabled || !previous) { g_dock_focus_snapshot.store(0, std::memory_order_relaxed); }
++        if (enabled && !previous) { RefreshDockFocus(); }
++    }
++
++    bool DockGameBackground(u64 pid) {
++        if (!pid || !g_viewer_dock_source.load(std::memory_order_relaxed)) { return false; }
++        const u64 snapshot = g_dock_focus_snapshot.load(std::memory_order_relaxed);
++        /* libnx: 2 = a LibraryApplet is open, 3 = HOME/sleep.
++         * Both sources must replace the game even if it keeps presenting. */
++        const u8 state = static_cast<u8>(snapshot);
++        return (snapshot >> 8) == pid && (state == 2 || state == 3);
++    }
++
+     namespace {
+ 
+         /* Forwarded objects are closed with the wrapper: a domain object of
+@@ -88,6 +115,45 @@ namespace ams::mitm::applet {
+ 
+     }
+ 
++    /* Read-only focus query for opt-in receivers. A game may already have
++     * obtained its unwrapped common-state object before SFTM, or may not query
++     * focus again while paused on HOME. Polling that app's proxy covers both
++     * cases without globally wrapping retail state getters. The heartbeat
++     * calls this at 4 Hz, not once per video frame. */
++    void RefreshDockFocus() {
++        std::scoped_lock lock(g_dock_focus_lock);
++        if (!g_viewer_dock_source.load(std::memory_order_acquire)) {
++            g_dock_getter.reset(); g_dock_getter_pid = 0;
++            return;
++        }
++        auto proxy = g_dock_proxy.lock();
++        if (!proxy) {
++            g_dock_getter.reset(); g_dock_getter_pid = 0;
++            g_dock_focus_snapshot.store(0, std::memory_order_relaxed);
++            return;
++        }
++        if (!g_dock_getter || g_dock_getter_pid != g_dock_proxy_pid) {
++            g_dock_getter.reset(); g_dock_getter_pid = 0;
++            ::Service getter = {};
++            const Result rc = serviceDispatch(proxy.get(), 0,
++                .out_num_objects = 1, .out_objects = std::addressof(getter));
++            if (R_FAILED(rc)) { return; }
++            g_dock_getter = MakeForward(getter);
++            g_dock_getter_pid = g_dock_proxy_pid;
++        }
++        u8 state = 0;
++        const Result rc = serviceDispatchOut(g_dock_getter.get(), 9, state);
++        if (R_SUCCEEDED(rc) && g_viewer_dock_source.load(std::memory_order_acquire)) {
++            const u64 snapshot = (g_dock_getter_pid << 8) | state;
++            const u64 old = g_dock_focus_snapshot.exchange(snapshot, std::memory_order_relaxed);
++            if (snapshot != old) {
++                LogLine("am: receiver focus pid %llu state %u", static_cast<unsigned long long>(g_dock_getter_pid), state);
++            }
++        } else if (R_FAILED(rc)) {
++            g_dock_getter.reset(); g_dock_getter_pid = 0;
++        }
++    }
++
+     Result AmOeMitm::OpenApplicationProxy(sf::Out<sf::SharedPointer<IAmProxyMitm>> out, const sf::ClientProcessId &client_pid, sf::CopyHandle &&process) {
+         ::Service proxy = {};
+         const u64 reserved = 0;
+@@ -102,6 +168,13 @@ namespace ams::mitm::applet {
+         const sf::cmif::DomainObjectId target{serviceGetObjectId(std::addressof(proxy))};
+         LogLine("am: the app's proxy is am's object %u (our table %zu)", static_cast<unsigned>(target.value), AmServerOptions::MaxDomainObjects);   /* v0.7.13: how high am's ids run */
+         auto fwd = MakeForward(proxy);
++        if (!IsHomebrewApp(m_client_info) && m_client_info.process_id.value < (UINT64_C(1) << 56)) {
++            std::scoped_lock lock(g_dock_focus_lock);
++            g_dock_proxy = fwd;
++            g_dock_proxy_pid = m_client_info.process_id.value;
++            g_dock_getter.reset(); g_dock_getter_pid = 0;
++            g_dock_focus_snapshot.store(0, std::memory_order_relaxed);
++        }
+         PendForward(fwd);
+         out.SetValue(sf::CreateSharedObjectEmplaced<IAmProxyMitm, AmProxyMitm>(decltype(fwd)(fwd), m_client_info), target);
+         R_SUCCEED();
+@@ -109,11 +182,12 @@ namespace ams::mitm::applet {
+ 
+     constinit std::atomic<bool> g_hb_docked{false};
+ 
+-    /* v0.7.18: homebrew (hbl, v0.7.18.1 a forwarder too) with homebrew_docked
+-     * on gets the docked answers; anything else has its state getter go to am
+-     * untouched */
++    /* Observe retail focus queries. Only opted-in homebrew gets synthetic
++     * docked answers; retail operation/performance/resolution calls forward. */
+     Result AmProxyMitm::GetCommonStateGetter(sf::Out<sf::SharedPointer<IAmStateMitm>> out) {
+-        if (!IsHomebrewApp(m_client_info) || !g_hb_docked.load(std::memory_order_relaxed)) {
++        const bool homebrew = IsHomebrewApp(m_client_info);
++        if ((homebrew && !g_hb_docked.load(std::memory_order_relaxed)) ||
++            (!homebrew && !g_viewer_dock_source.load(std::memory_order_relaxed))) {
+             R_THROW(sm::mitm::ResultShouldForwardToSession());
+         }
+         ::Service getter = {};
+@@ -125,14 +199,40 @@ namespace ams::mitm::applet {
+         auto fwd = MakeForward(getter);
+         PendForward(fwd);
+         out.SetValue(sf::CreateSharedObjectEmplaced<IAmStateMitm, AmStateMitm>(decltype(fwd)(fwd), m_client_info), target);
+-        LogLine("am: homebrew in program %016llx is told the console is docked (1920x1080)", static_cast<unsigned long long>(m_client_info.program_id.value));
++        LogLine("am: state observer for program %016llx pid %llu", static_cast<unsigned long long>(m_client_info.program_id.value), static_cast<unsigned long long>(m_client_info.process_id.value));
+         R_SUCCEED();
+     }
+ 
+     /* AppletOperationMode_Console, ApmPerformanceMode_Boost, the TV's 1080p */
+-    Result AmStateMitm::GetOperationMode(sf::Out<u8> out) { out.SetValue(1); R_SUCCEED(); }
+-    Result AmStateMitm::GetPerformanceMode(sf::Out<u32> out) { out.SetValue(1); R_SUCCEED(); }
+-    Result AmStateMitm::GetDefaultDisplayResolution(sf::Out<s32> out_w, sf::Out<s32> out_h) { out_w.SetValue(1920); out_h.SetValue(1080); R_SUCCEED(); }
++    Result AmStateMitm::GetOperationMode(sf::Out<u8> out) {
++        if (!IsHomebrewApp(m_client_info) || !g_hb_docked.load(std::memory_order_relaxed)) { R_THROW(sm::mitm::ResultShouldForwardToSession()); }
++        out.SetValue(1); R_SUCCEED();
++    }
++    Result AmStateMitm::GetPerformanceMode(sf::Out<u32> out) {
++        if (!IsHomebrewApp(m_client_info) || !g_hb_docked.load(std::memory_order_relaxed)) { R_THROW(sm::mitm::ResultShouldForwardToSession()); }
++        out.SetValue(1); R_SUCCEED();
++    }
++    Result AmStateMitm::GetDefaultDisplayResolution(sf::Out<s32> out_w, sf::Out<s32> out_h) {
++        if (!IsHomebrewApp(m_client_info) || !g_hb_docked.load(std::memory_order_relaxed)) { R_THROW(sm::mitm::ResultShouldForwardToSession()); }
++        out_w.SetValue(1920); out_h.SetValue(1080); R_SUCCEED();
++    }
++
++    /* Observe the game's own query; never consume messages or change focus. */
++    Result AmStateMitm::GetCurrentFocusState(sf::Out<u8> out) {
++        if (!g_viewer_dock_source.load(std::memory_order_relaxed)) {
++            R_THROW(sm::mitm::ResultShouldForwardToSession());
++        }
++        u8 state = 0;
++        R_TRY(serviceDispatchOut(m_forward_service.get(), 9, state));
++        out.SetValue(state);
++        if (!IsHomebrewApp(m_client_info) && m_client_info.process_id.value < (UINT64_C(1) << 56)) {
++            g_dock_focus_snapshot.store((m_client_info.process_id.value << 8) | state, std::memory_order_relaxed);
++        }
++        if (!IsHomebrewApp(m_client_info) && state != m_last_observed_focus.exchange(state, std::memory_order_relaxed)) {
++            LogLine("am: focus pid %llu state %u", static_cast<unsigned long long>(m_client_info.process_id.value), state);
++        }
++        R_SUCCEED();
++    }
+ 
+     Result AmProxyMitm::GetLibraryAppletCreator(sf::Out<sf::SharedPointer<IAmCreatorMitm>> out) {
+         ::Service creator = {};
+@@ -155,12 +255,35 @@ namespace ams::mitm::applet {
+         R_THROW(sm::mitm::ResultShouldForwardToSession());
+     }
+ 
++    namespace {
++        constinit os::SdkMutex g_am_start_lock;
++        constinit std::atomic<bool> g_am_registered{false};
++        constinit std::atomic<bool> g_am_retry{false};
++    }
++
++    void RetryAmMitmWhenIdle() {
++        if (!g_am_retry.load(std::memory_order_relaxed) || g_am_registered.load(std::memory_order_relaxed)) { return; }
++        os::ProcessId pid{0};
++        const Result rc = ::ams::pm::dmnt::GetApplicationProcessId(std::addressof(pid));
++        if (R_SUCCEEDED(rc) && pid.value != 0) { return; }
++        /* Only retry when PM explicitly confirms that there is no application. */
++        if (R_FAILED(rc) && !::ams::pm::ResultProcessNotFound::Includes(rc)) { return; }
++        LogLine("am: retrying focus observer with no application running");
++        StartAmMitm();
++    }
++
+     void StartAmMitm() {
++        std::scoped_lock lk(g_am_start_lock);
++        if (g_am_registered.load(std::memory_order_relaxed)) { return; }
++        g_am_retry.store(false, std::memory_order_relaxed);
++        SmUse sm;
++        if (!sm.ok()) { g_am_retry.store(true, std::memory_order_relaxed); return; }
+         /* am's pointer buffer must fit in ours, or accepting a session aborts */
+         {
+             os::NativeHandle h = os::InvalidNativeHandle;
+             if (const Result rc = sm::GetServiceHandle(std::addressof(h), AppletOeServiceName); R_FAILED(rc)) {
+-                LogLine("am: appletOE not reachable rc=0x%x - no browser guard while streaming", rc.GetValue());
++                g_am_retry.store(::ams::sm::ResultOutOfSessions::Includes(rc), std::memory_order_relaxed);
++                LogLine("am: appletOE not reachable rc=0x%x - focus observer will retry when idle: %u", rc.GetValue(), g_am_retry.load());
+                 return;
+             }
+             ::Service s = {};
+@@ -181,6 +304,7 @@ namespace ams::mitm::applet {
+             LogLine("am: appletOE mitm not registered rc=0x%x", rc.GetValue());
+             return;
+         }
++        g_am_registered.store(true, std::memory_order_relaxed);
+         const s32 prio = ServerThreadPriority;
+         for (size_t i = 0; i < AmThreads; ++i) {
+             if (R_FAILED(os::CreateThread(std::addressof(g_am_threads[i]), AmLoopThread, nullptr, g_am_stacks[i], sizeof(g_am_stacks[i]), prio))) {
+diff --git a/tier4/applet-mitm/source/applet_mitm_am.hpp b/tier4/applet-mitm/source/applet_mitm_am.hpp
+index ae28679..c499e8c 100644
+--- a/tier4/applet-mitm/source/applet_mitm_am.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_am.hpp
+@@ -27,6 +27,7 @@
+ #include <stratosphere.hpp>
+ 
+ #define AMS_AM_STATE_MITM_INTERFACE_INFO(C, H) \
++    AMS_SF_METHOD_INFO(C, H, 9,  Result, GetCurrentFocusState,        (sf::Out<u8> out), (out)) \
+     AMS_SF_METHOD_INFO(C, H, 5,  Result, GetOperationMode,            (sf::Out<u8> out), (out)) \
+     AMS_SF_METHOD_INFO(C, H, 6,  Result, GetPerformanceMode,          (sf::Out<u32> out), (out)) \
+     AMS_SF_METHOD_INFO(C, H, 60, Result, GetDefaultDisplayResolution, (sf::Out<s32> out_w, sf::Out<s32> out_h), (out_w, out_h), hos::Version_3_0_0)
+@@ -51,6 +52,12 @@ AMS_SF_DEFINE_MITM_INTERFACE(ams::mitm::applet, IAmOeMitm, AMS_AM_OE_MITM_INTERF
+ 
+ namespace ams::mitm::applet {
+ 
++    /* Explicit LibraryApplet (2) or HOME/sleep (3), exact PID and SFTM viewer. */
++    bool DockGameBackground(u64 pid);
++    void SetDockSourceEnabled(bool enabled);
++    void RefreshDockFocus();
++    void RetryAmMitmWhenIdle();
++
+     /* v0.7.18: homebrew is told the console is docked (config homebrew_docked) */
+     extern std::atomic<bool> g_hb_docked;
+ 
+@@ -64,10 +71,13 @@ namespace ams::mitm::applet {
+     }
+ 
+     class AmStateMitm : public sf::MitmServiceImplBase {
++        private:
++            std::atomic<u8> m_last_observed_focus{0};
+         public:
+             using MitmServiceImplBase::MitmServiceImplBase;
+             static bool ShouldMitm(const sm::MitmProcessInfo &) { return true; }
+         public:
++            Result GetCurrentFocusState(sf::Out<u8> out);
+             Result GetOperationMode(sf::Out<u8> out);
+             Result GetPerformanceMode(sf::Out<u32> out);
+             Result GetDefaultDisplayResolution(sf::Out<s32> out_w, sf::Out<s32> out_h);
+diff --git a/tier4/applet-mitm/source/applet_mitm_armfile.hpp b/tier4/applet-mitm/source/applet_mitm_armfile.hpp
+index b6f679d..21d023a 100644
 --- a/tier4/applet-mitm/source/applet_mitm_armfile.hpp
 +++ b/tier4/applet-mitm/source/applet_mitm_armfile.hpp
-@@ -11,6 +11,7 @@
+@@ -11,7 +11,8 @@
   * tokenizer: tokens are whitespace-separated, and "key=value" names "key".
   */
  #pragma once
+-#include "stream_volume.hpp"
 +#include "dock_profile.hpp"
++#include "dock_volume.hpp"
  #include <cstddef>
  #include <cstring>
  #include <cstdio>
-@@ -88,12 +89,7 @@
+@@ -89,12 +90,7 @@ namespace ams::mitm::applet::armfile {
       *   screenshot_location = album                  -> shotalbum (v0.7.11: next to the
       *                                                  system's screenshots, Album/YYYY/MM/DD)
       *   audio             = 1 | 0 (default 1)        -> audio    (v0.3: game audio from grc:d)
@@ -988,16 +1385,25 @@
       *   detach_on_home    = 0                        -> nodethome (keep session through HOME;
       *                                                  default is detach + free donor memory)
       *   screen_off        = 1                        -> screenoff (v0.7.12: the console's screen
-@@ -161,7 +157,7 @@
+@@ -107,8 +103,6 @@ namespace ams::mitm::applet::armfile {
+      *                                                  system applets when no game is on screen; beta)
+      *   overlays          = 1                        -> overlays (v0.7.14: the volume bar, quick settings,
+      *                                                  power menu and Tesla/Ultrahand in the stream; beta)
+-     *   stream_any_core   = 1                        -> anycore (v0.7.24 test, #57 #110 #112: the
+-     *                                                  stream thread may run on an idle core 0-2, not only core 3)
+      *   homebrew_docked   = 1                        -> hbdocked (v0.7.18: homebrew started from the
+      *                                                  Homebrew Menu is told the console is docked - 1080p)
+      *   viewer_input      = 1                        -> vinput   (v0.7.20: a controller on the viewer's
+@@ -164,7 +158,7 @@ namespace ams::mitm::applet::armfile {
      inline size_t BuildReleaseArm(const char *ini, size_t n, char *out, size_t cap) {
          unsigned qp = 20, gop = 60, wait = 20, u = 0;
          unsigned shotkey = 0;
--        bool cap720 = false, anyfw = false, shot = false, audio = true, uvc = false, uvcraw = false, nvab = false, net = false, nohb = false, nodethome = false, shotalbum = false, screenoff = false, earlyoff = false, earlyab = false, midoff = false, midon = false, midab = false, homemenu = false, overlays = false, hbdocked = false, vinput = false, scale1080 = false, memboost = false;
+-        bool cap720 = false, anyfw = false, shot = false, audio = true, uvc = false, uvcraw = false, nvab = false, net = false, nohb = false, nodethome = false, shotalbum = false, screenoff = false, earlyoff = false, earlyab = false, midoff = false, midon = false, midab = false, homemenu = false, overlays = false, hbdocked = false, vinput = false, scale1080 = false, memboost = false, anycore = false;
 +        bool cap720 = false, anyfw = false, shot = false, audio = true, uvc = false, uvcraw = false, nvab = false, nohb = false, nodethome = false, shotalbum = false, screenoff = false, earlyoff = false, earlyab = false, midoff = false, midon = false, midab = false, homemenu = false, overlays = false, hbdocked = false, vinput = false, scale1080 = false, memboost = false;
          char v[32];
          if (IniValue(ini, n, "quality", v, sizeof(v))) {
              if (std::strcmp(v, "medium") == 0) { qp = 24; }
-@@ -172,6 +168,12 @@
+@@ -175,6 +169,12 @@ namespace ams::mitm::applet::armfile {
          int usbgop = -1;               /* not set: the module's default (applet_mitm_gop.hpp) */
          if (IniValue(ini, n, "usb_keyframe_interval", v, sizeof(v)) && ParseUnsigned(v, &u) && u <= 250) { usbgop = static_cast<int>(u); }
          if (IniValue(ini, n, "max_resolution", v, sizeof(v)) && std::strcmp(v, "720") == 0) { cap720 = true; }
@@ -1010,7 +1416,7 @@
          if (IniValue(ini, n, "start_delay", v, sizeof(v)) && ParseUnsigned(v, &u) && u <= 600) { wait = u; }
          if (IniValue(ini, n, "allow_untested_firmware", v, sizeof(v)) && std::strcmp(v, "1") == 0) { anyfw = true; }
          if (IniValue(ini, n, "screenshot", v, sizeof(v)) && std::strcmp(v, "1") == 0) { shot = true; }
-@@ -185,9 +187,7 @@
+@@ -188,9 +188,7 @@ namespace ams::mitm::applet::armfile {
          if (shotkey == 4 && shotmask == 0 && !shotcap) { shotkey = 0; }   /* custom, but nothing recorded */
          if (IniValue(ini, n, "screenshot_location", v, sizeof(v)) && std::strcmp(v, "album") == 0) { shotalbum = true; }
          if (IniValue(ini, n, "audio", v, sizeof(v)) && std::strcmp(v, "0") == 0) { audio = false; }
@@ -1020,7 +1426,15 @@
          if (IniValue(ini, n, "homebrew", v, sizeof(v)) && std::strcmp(v, "0") == 0) { nohb = true; }
          /* default on in code; only detach_on_home=0 emits nodethome */
          if (IniValue(ini, n, "detach_on_home", v, sizeof(v)) && std::strcmp(v, "0") == 0) { nodethome = true; }
-@@ -207,12 +207,7 @@
+@@ -201,7 +199,6 @@ namespace ams::mitm::applet::armfile {
+         if (IniValue(ini, n, "viewer_input", v, sizeof(v)) && std::strcmp(v, "1") == 0) { vinput = true; }
+         if (IniValue(ini, n, "scale_to_1080", v, sizeof(v)) && std::strcmp(v, "1") == 0) { scale1080 = true; }
+         if (IniValue(ini, n, "memory_boost", v, sizeof(v)) && std::strcmp(v, "1") == 0) { memboost = true; }
+-        if (IniValue(ini, n, "stream_any_core", v, sizeof(v)) && std::strcmp(v, "1") == 0) { anycore = true; }
+         if (IniValue(ini, n, "early_collect", v, sizeof(v))) {
+             if (std::strcmp(v, "0") == 0) { earlyoff = true; }
+             else if (std::strcmp(v, "ab") == 0) { earlyab = true; }
+@@ -211,12 +208,7 @@ namespace ams::mitm::applet::armfile {
              else if (std::strcmp(v, "1") == 0) { midon = true; }
              else if (std::strcmp(v, "ab") == 0) { midab = true; }
          }
@@ -1034,25 +1448,193 @@
          char shotbuf[72] = "";
          if (shot) {
              char custom[40] = "";
-@@ -221,13 +216,14 @@
+@@ -225,18 +217,17 @@ namespace ams::mitm::applet::armfile {
          }
          char usbgopbuf[24] = "";
          if (usbgop >= 0) { std::snprintf(usbgopbuf, sizeof(usbgopbuf), " usbgop=%d", usbgop); }
+-        /* PR #121: streamed sound only, 0..100 in steps of 5 (100 = no token) */
+-        unsigned volume = 100;
+-        if (IniValue(ini, n, "stream_volume", v, sizeof(v))) { volume = sft::volume::Parse(v); }
+-        char volbuf[24] = "";
+-        if (volume != 100) { std::snprintf(volbuf, sizeof(volbuf), " streamvol=%u", volume); }
 -        /* one transport: "usb" (the viewer or, with uvc, the webcam) or "net" */
--        const int w = std::snprintf(out, cap, "vic exec dbg %s live nvqp=%u nvgop=%u wait=%u%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
--                                    net ? "net" : "usb", qp, gop, wait, cap720 ? " cap720" : "", anyfw ? " anyfw" : "", shotbuf, audio ? " audio" : "",
 +        /* USB-only SFTR transport. Legacy network/webcam keys are ignored. */
++        unsigned volume=100;
++        if(IniValue(ini,n,"stream_volume",v,sizeof(v)))volume=sft::volume::Parse(v);
++        char volbuf[24];std::snprintf(volbuf,sizeof volbuf," streamvol=%u",volume);
 +        char fpsbuf[24];std::snprintf(fpsbuf,sizeof fpsbuf," streamfps=%u",sft::dock::ProfileFps(profile));
-+        const int w = std::snprintf(out, cap, "vic exec dbg %s live nvqp=%u nvgop=%u wait=%u%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
+         const int w = std::snprintf(out, cap, "vic exec dbg %s live nvqp=%u nvgop=%u wait=%u%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
+-                                    net ? "net" : "usb", qp, gop, wait, cap720 ? " cap720" : "", anyfw ? " anyfw" : "", shotbuf, audio ? " audio" : "",
 +                                    "usb", qp, gop, wait, cap720 ? " cap720" : "", anyfw ? " anyfw" : "", shotbuf, audio ? " audio" : "",
                                      uvc ? " uvc" : "", uvcraw ? " uvcraw" : "", nvab ? " nvab" : "", nohb ? " nohb" : "",
                                      nodethome ? " nodethome" : "", screenoff ? " screenoff" : "",
                                      earlyoff ? " earlyoff" : "", earlyab ? " earlyab" : "", midoff ? " midoff" : midon ? " midon" : midab ? " midab" : "", homemenu ? " homemenu" : "", overlays ? " overlays" : "",
--                                    hbdocked ? " hbdocked" : "", vinput ? " vinput" : "", scale1080 ? " scale1080" : "", memboost ? " memboost" : "", usbgopbuf);
-+                                    hbdocked ? " hbdocked" : "", vinput ? " vinput" : "", scale1080 ? " scale1080" : "", memboost ? " memboost" : "", usbgopbuf,fpsbuf);
+-                                    hbdocked ? " hbdocked" : "", vinput ? " vinput" : "", scale1080 ? " scale1080" : "", memboost ? " memboost" : "", anycore ? " anycore" : "", usbgopbuf, volbuf);
++                                    hbdocked ? " hbdocked" : "", vinput ? " vinput" : "", scale1080 ? " scale1080" : "", memboost ? " memboost" : "", usbgopbuf,fpsbuf,volbuf);
          return (w < 0 || static_cast<size_t>(w) >= cap) ? 0 : static_cast<size_t>(w);
      }
  
+diff --git a/tier4/applet-mitm/source/applet_mitm_audio.cpp b/tier4/applet-mitm/source/applet_mitm_audio.cpp
+index 8cdef51..670f64b 100644
+--- a/tier4/applet-mitm/source/applet_mitm_audio.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.cpp
+@@ -15,6 +15,13 @@ namespace ams::mitm::applet {
+     constinit std::atomic<u32> g_stream_volume{100};
+     constinit std::atomic<u32>  g_audio_state{0};
+ 
++    bool AudioMenuSource() {
++        const u64 live = g_live_pid.load(std::memory_order_relaxed);
++        return g_ui_session_active.load(std::memory_order_relaxed) ||
++               (g_viewer_dock_source.load(std::memory_order_relaxed) && live != 0 &&
++                live == g_applet_target_pid.load(std::memory_order_relaxed));
++    }
++
+     namespace {
+ 
+         /* grc:d replies 2212-0500 to a transfer when the continuous recorder
+@@ -206,15 +213,16 @@ namespace ams::mitm::applet {
+         struct RecSet {
+             RecBuffer *desc;
+             u8 (*pcm)[RecSize];
++            size_t capacity = RecSize;
+         };
+         constexpr RecSet GameRec = { g_recbuf, g_rec_bufs };
+-        constexpr RecSet HomeRec = { g_home_recbuf, g_home_bufs };
++        constexpr RecSet HomeRec = { g_home_recbuf, g_home_bufs, 0x400 };
+ 
+         ::Result RecAppend(::Service *srv, const RecSet &set, size_t i) {
+             set.desc[i] = {};
+             set.desc[i].sample_buffer_ptr = reinterpret_cast<u64>(set.pcm[i]);
+-            set.desc[i].sample_buffer_capacity = RecSize;
+-            set.desc[i].data_size = RecSize;
++            set.desc[i].sample_buffer_capacity = set.capacity;
++            set.desc[i].data_size = set.capacity;
+             const u64 client = reinterpret_cast<u64>(std::addressof(set.desc[i]));
+             return serviceDispatchIn(srv, 8, client,
+                 .buffer_attrs = { SfBufferAttr_HipcAutoSelect | SfBufferAttr_In },
+@@ -238,7 +246,7 @@ namespace ams::mitm::applet {
+                 for (size_t j = 0; j < RecCount; ++j) { if (ptrs[k] == reinterpret_cast<u64>(std::addressof(set.desc[j]))) { i = j; } }
+                 if (i == RecCount) { continue; }
+                 const u64 d = set.desc[i].data_size;
+-                f(set.pcm[i], (d != 0 && d <= RecSize) ? static_cast<size_t>(d) : RecSize);
++                f(set.pcm[i], (d != 0 && d <= set.capacity) ? static_cast<size_t>(d) : set.capacity);
+                 static_cast<void>(RecAppend(srv, set, i));
+             }
+             return true;
+@@ -411,29 +419,39 @@ namespace ams::mitm::applet {
+          * menu is open. Same AudHome thread + HomeRec buffers either way - no
+          * extra BSS. While g_ui_session_active, this recorder has the ring. */
+         constexpr u64 QlaunchId = UINT64_C(0x0100000000001000);
+-        constexpr u64 AlbumId   = UINT64_C(0x010000000000100D);
++        constexpr u64 PlayerSelectId = UINT64_C(0x0100000000001007);
++        constexpr u64 ControllerId = UINT64_C(0x0100000000001003);
++        constexpr u64 SettingsId = UINT64_C(0x010000000000100E);
++        constexpr u64 MyPageId = UINT64_C(0x0100000000001013);
++        constexpr u64 PhotoViewerId = UINT64_C(0x010000000000100D);
++
++        /* Library applets own separate audio mixes. Only select these
++         * during UI capture; an Album swapchain has an explicit live PID. */
++        u64 HomeAudioPid() {
++            os::ProcessId pid{0};
++            if (g_viewer_dock_source.load(std::memory_order_relaxed)) {
++                const u64 live = g_live_pid.load(std::memory_order_relaxed);
++                if (live != 0 && live == g_applet_target_pid.load(std::memory_order_relaxed)) { return live; }
++                for (const u64 id : {ControllerId, PlayerSelectId, SettingsId, PhotoViewerId, MyPageId}) {
++                    if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{id})) && pid.value != 0) { return pid.value; }
++                }
++            }
++            if (SwitchUOpen() &&
++                R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{PhotoViewerId})) && pid.value != 0) { return pid.value; }
++            pid.value = 0;
++            if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{QlaunchId}))) { return pid.value; }
++            return 0;
++        }
+ 
+         bool HomeWanted() {
+-            // Stock HOME sets g_ui_session_active. SwitchU streams as Album/100D
+-            // (live game path) and never arms that flag — also record while its
+-            // menu is open or HOME audio stays silent on SwitchU.
+             return g_audio_enabled.load(std::memory_order_relaxed) && g_audio_active.load(std::memory_order_relaxed) &&
+-                   (g_ui_session_active.load(std::memory_order_relaxed) || SwitchUOpen());
++                   (AudioMenuSource() || SwitchUOpen());
+         }
+ 
+-        /* Prefer SwitchU's menu (100D) when it is the HOME stand-in; else qlaunch. */
+         bool ResolveHomePid(os::ProcessId *out, const char **out_who) {
+-            if (SwitchUOpen()) {
+-                if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(out, ncm::ProgramId{AlbumId})) && out->value != 0) {
+-                    *out_who = "SwitchU's menu";
+-                    return true;
+-                }
+-            }
+-            if (R_SUCCEEDED(::ams::pm::dmnt::GetProcessId(out, ncm::ProgramId{QlaunchId})) && out->value != 0) {
+-                *out_who = "qlaunch";
+-                return true;
+-            }
+-            return false;
++            out->value=HomeAudioPid();
++            *out_who="system UI";
++            return out->value != 0;
+         }
+ 
+         void HomeVolumes(u64 pid, const char *who) {
+@@ -479,7 +497,16 @@ namespace ams::mitm::applet {
+                 u64 bytes = 0;
+                 u32 peak = 0, windows = 0, loud = 0;
+                 u64 win_t0 = armTicksToNs(armGetSystemTick());
++                u64 next_source_check = win_t0;
+                 while (HomeWanted()) {
++                    const u64 tick = armTicksToNs(armGetSystemTick());
++                    if (g_viewer_dock_source.load(std::memory_order_relaxed) && tick >= next_source_check) {
++                        next_source_check = tick + UINT64_C(100000000);
++                        if (HomeAudioPid() != pid.value) {
++                            LogLine("audio: dock UI applet changed - reopening its recorder");
++                            break;
++                        }
++                    }
+                     if (R_FAILED(eventWait(&ev, 200000000))) { continue; }
+                     const bool ok = RecRelease(&srv, HomeRec, [&](const u8 *pcm, size_t n) {
+                         const u32 p = Peak(pcm, n);
+diff --git a/tier4/applet-mitm/source/applet_mitm_audio.hpp b/tier4/applet-mitm/source/applet_mitm_audio.hpp
+index 16dcce5..dad1730 100644
+--- a/tier4/applet-mitm/source/applet_mitm_audio.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_audio.hpp
+@@ -43,3 +43,5 @@ namespace ams::mitm::applet {
+     void AudioOutFeed(const u8 *pcm, size_t n, u32 channels, size_t &cursor);
+ 
+ }
++
++namespace ams::mitm::applet { bool AudioMenuSource(); }
+diff --git a/tier4/applet-mitm/source/applet_mitm_audout.cpp b/tier4/applet-mitm/source/applet_mitm_audout.cpp
+index 4f01761..bac44db 100644
+--- a/tier4/applet-mitm/source/applet_mitm_audout.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_audout.cpp
+@@ -69,15 +69,16 @@ namespace ams::mitm::applet {
+ 
+     }
+ 
+-    /* v0.7.20 (#57): a game's audio out goes through here only while a viewer
+-     * is connected - every buffer it appends is one more IPC hop through this
+-     * process, and with no viewer nothing is taken from it (a real game's
+-     * sound comes from grc:d anyway). Homebrew always: its sound may have no
+-     * other source. A viewer that connects later gets grc:d's sound. */
++    /* USB dock: a game can start before the receiver connects, including
++     * titles whose audout PCM is the only working recording-free source.
++     * A forwarded session cannot be intercepted retroactively. Keep the
++     * proxy available while Stream + Game audio are enabled; Take() still
++     * performs no PCM/debug reads without an active capture session.
++     * This deliberately adds forwarding hops before a viewer connects;
++     * it adds no PCM queue or fixed audio delay. */
+     bool AudOutMgrMitm::ShouldMitm(const sm::MitmProcessInfo &client_info) {
+         if (!g_audio_enabled.load(std::memory_order_relaxed) || !ncm::IsApplicationId(client_info.program_id)) { return false; }
+-        const u32 st = g_live_state.load(std::memory_order_relaxed);
+-        return client_info.override_status.IsHbl() || st == LiveState_WaitGame || st == LiveState_Streaming;
++        return client_info.override_status.IsHbl() || g_stream_enabled.load(std::memory_order_relaxed);
+     }
+ 
+     Result AudOutMgrMitm::Open(u32 cmd, sf::Out<AudOutInfo> &out_info, sf::Out<sf::SharedPointer<IAudOutObjMitm>> &out, const void *name_in, size_t name_in_size, void *name_out, size_t name_out_size, const AudOutParam &param, u64 aruid, sf::CopyHandle &process) {
+diff --git a/tier4/applet-mitm/source/applet_mitm_control.cpp b/tier4/applet-mitm/source/applet_mitm_control.cpp
+index 419c324..ab22a00 100644
 --- a/tier4/applet-mitm/source/applet_mitm_control.cpp
 +++ b/tier4/applet-mitm/source/applet_mitm_control.cpp
 @@ -1,5 +1,4 @@
@@ -1061,7 +1643,7 @@
  #include "applet_mitm_control.hpp"
  #include "applet_mitm_donor.hpp"
  #include <cstdio>
-@@ -43,7 +42,7 @@
+@@ -44,7 +43,7 @@ namespace ams::mitm::applet {
                  Result GetStatus(sf::Out<StreamStatus> out) {
                      StreamStatus st = {};
                      st.version      = 4;
@@ -1070,9 +1652,11 @@
                          | (HeadroomNeeded() ? kReserved3NeedHeadroom : 0u);
                      st.reserved     = (g_audio_enabled.load(std::memory_order_relaxed) ? 0x100u : 0u) | g_audio_state.load(std::memory_order_relaxed);   /* v4: audio */
                      st.state        = g_live_state.load(std::memory_order_relaxed);
+diff --git a/tier4/applet-mitm/source/applet_mitm_control.hpp b/tier4/applet-mitm/source/applet_mitm_control.hpp
+index 719300c..4169f27 100644
 --- a/tier4/applet-mitm/source/applet_mitm_control.hpp
 +++ b/tier4/applet-mitm/source/applet_mitm_control.hpp
-@@ -39,8 +39,7 @@
+@@ -41,8 +41,7 @@ namespace ams::mitm::applet {
          /* version 3 (v0.1.1b) */
          u64 app_tid;         /* the running application, 0 = none */
          u32 app_excluded;
@@ -1082,6 +1666,8 @@
                                  v0.7.7: bit 3 - webcam-any; v0.7.14: bit 4 - this boot streams the HOME menu,
                                  bit 5 - and the system overlays;
                                  SwitchU coexistence: bit 6 - NeedHeadroom (donor about to remount;
+diff --git a/tier4/applet-mitm/source/applet_mitm_gop.hpp b/tier4/applet-mitm/source/applet_mitm_gop.hpp
+index ac42cf6..ba25ff5 100644
 --- a/tier4/applet-mitm/source/applet_mitm_gop.hpp
 +++ b/tier4/applet-mitm/source/applet_mitm_gop.hpp
 @@ -1,28 +1,11 @@
@@ -1119,6 +1705,8 @@
      }
 -
  }
+diff --git a/tier4/applet-mitm/source/applet_mitm_main.cpp b/tier4/applet-mitm/source/applet_mitm_main.cpp
+index 5bd50ff..2bdd4bb 100644
 --- a/tier4/applet-mitm/source/applet_mitm_main.cpp
 +++ b/tier4/applet-mitm/source/applet_mitm_main.cpp
 @@ -29,7 +29,6 @@
@@ -1129,7 +1717,72 @@
  #include "applet_mitm_uibinder.hpp"
  #include "applet_mitm_uisource.hpp"
  #include "applet_mitm_soundprobe.hpp"
-@@ -679,6 +678,8 @@
+@@ -433,26 +432,17 @@ namespace ams {
+         void ScreenFollowStream() {
+             static bool dark = false, lbl_ok = false;
+             static u32 reassert = 0;
+-            /* and the game is drawing: HOME with detach_on_home = 0 keeps the
+-             * session, but the screen should come back for the HOME menu.
+-             * v0.7.17: 2.5 s without a frame, not 1 - since v0.7.16 a session
+-             * outlives a game's short pauses, and Final Fantasy Resonance's
+-             * battle transitions (just over 1 s) flashed the screen on and off
+-             * (#20) */
+-            const u64 qt = mitm::applet::g_queue_tick.load(std::memory_order_relaxed);
+-            const bool drawing = qt != 0 && armTicksToNs(armGetSystemTick() - qt) < UINT64_C(2500000000);
+-            /* v0.7.25 (PR #126, VLPLAY-Games): and dark between two sessions -
+-             * a game -> HOME handoff or a restart for a new picture size ended
+-             * one session and lit the screen before the next one started.
+-             * Only for 4 s: a viewer closed with the cable still in leaves USB
+-             * configured, and the screen must come back then. */
+-            static u64 s_streamed_ns = 0;
++            /* USB dock policy: once dark, keep the panel dark across capture
++             * source changes for as long as streaming is enabled and USB is
++             * ready and an SFTM receiver is present. SFTQ (including HDMI
++             * disconnect on the dock) restores the panel. No four-second expiry during slow first HOME handoffs.
++             * Preserve upstream lbl retry and periodic re-assert below. */
+             const u64 now_ns = armTicksToNs(armGetSystemTick());
+-            const bool streaming = mitm::applet::g_streaming_now.load(std::memory_order_relaxed);
+-            if (streaming) { s_streamed_ns = now_ns; }
+-            const bool handoff = dark && !streaming && s_streamed_ns != 0 && now_ns - s_streamed_ns < UINT64_C(4000000000) &&
+-                                 mitm::applet::g_stream_enabled.load(std::memory_order_relaxed);
+-            const bool want = g_screen_off.load(std::memory_order_relaxed) && ((drawing && streaming) || handoff);
++            const bool want = g_screen_off.load(std::memory_order_relaxed) &&
++                              mitm::applet::g_stream_enabled.load(std::memory_order_relaxed) &&
++                              mitm::applet::UsbReady() &&
++                              mitm::applet::g_viewer_dock_source.load(std::memory_order_relaxed) &&
++                              (dark || mitm::applet::g_streaming_now.load(std::memory_order_relaxed));
+             /* v0.7.26 (#113): lbl only once the screen should go dark, and again
+              * every 5 s while it is unavailable. It was opened at boot, once:
+              * with screen off unused it held one of lbl's few sessions for good,
+@@ -480,14 +470,14 @@ namespace ams {
+                     if (first) {
+                         mitm::applet::LogLine("screen: off while streaming (rc=0x%x)", r.GetValue());
+                     }
+-                    dark = true;
++                    if (R_SUCCEEDED(r)) { dark = true; }
+                 }
+                 return;
+             }
+             reassert = 0;
+             if (!dark) { return; }
+             const Result r = lblSwitchBacklightOn(0);
+-            dark = false;
++            if (R_SUCCEEDED(r)) { dark = false; }
+             mitm::applet::LogLine("screen: on (rc=0x%x)", r.GetValue());
+         }
+ 
+@@ -586,8 +576,10 @@ namespace ams {
+                     if (t == 0 && (i == 40 || i == 200 || (i > 200 && i % 1200 == 0))) { mitm::applet::LogStackUse(); }
+                     LogAppletLimits();
+                     mitm::applet::UiProbeStep();   /* v0.7.14 research: off without probe-ui.txt */
++                    mitm::applet::RefreshDockFocus();
+                     ScreenFollowStream();
+                 }
++                mitm::applet::RetryAmMitmWhenIdle();
+                 /* v0.7.15 (#33): no breadcrumb while a stream runs - its SD
+                  * writes every 3 s showed as a latency spike in the viewer
+                  * (vbezniskotempo measured it gone without them) */
+@@ -719,6 +711,8 @@ namespace ams {
              mitm::applet::g_nvstream_qp   = mitm::applet::armfile::Number(g_arm_buf, g_arm_len, "nvqp", 20);
              mitm::applet::g_nvstream_gop  = mitm::applet::armfile::Number(g_arm_buf, g_arm_len, "nvgop", 0);
              mitm::applet::g_cap720_armed  = mitm::applet::armfile::Contains(g_arm_buf, g_arm_len, "cap720");
@@ -1138,16 +1791,33 @@
              mitm::applet::g_anyfw_armed   = mitm::applet::armfile::Contains(g_arm_buf, g_arm_len, "anyfw");
              mitm::applet::g_shot_enabled.store(mitm::applet::armfile::Contains(g_arm_buf, g_arm_len, "shot"));
              mitm::applet::g_shot_combo.store(std::min(mitm::applet::armfile::Number(g_arm_buf, g_arm_len, "shotkey", 0), 4u));
-@@ -1152,7 +1153,7 @@
+@@ -1048,11 +1042,14 @@ namespace ams {
+                 "Detached", "Attached", "Powered", "Default", "Address", "Configured", "Suspended",
+             };
+             UsbState st = UsbState_Detached, best = UsbState_Detached;
+-            for (int i = 0; i < 100; ++i) {
++            /* Release startup must register vi/am promptly, even unplugged.
++             * USB state is monitored by the regular streaming threads later. */
++            const int attempts = mitm::applet::g_release_mode ? 1 : 100;
++            for (int i = 0; i < attempts; ++i) {
+                 if (R_FAILED(usbDsGetState(std::addressof(st)))) { break; }
+                 if (static_cast<int>(st) > static_cast<int>(best)) { best = st; }
+                 if (st == UsbState_Configured) { break; }
+-                os::SleepThread(TimeSpan::FromMilliSeconds(100));
++                if (i + 1 < attempts) { os::SleepThread(TimeSpan::FromMilliSeconds(100)); }
+             }
+             const unsigned b = static_cast<unsigned>(best);
+             mitm::applet::LogLine("   usb state high-water = %u (%s)", b,
+@@ -1193,7 +1190,7 @@ namespace ams {
          /* M76: this line used to print jpg=off before jpg was parsed, and
           * called every build a "read-only observer". The flag dump below is
           * the record of what this boot armed. */
--        mitm::applet::LogLine("applet-mitm v0.7.23-dock-source4: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
-+        mitm::applet::LogLine("applet-mitm v0.7.23-dock-usb-profile1: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
+-        mitm::applet::LogLine("applet-mitm v0.7.26: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
++        mitm::applet::LogLine("applet-mitm v0.7.26-dock-usb: up (grc IPC interceptor %s), built against Atmosphere %d.%d.%d",
                                mitm::applet::g_grc_armed ? "ARMED" : "off",
                                ATMOSPHERE_RELEASE_VERSION_MAJOR, ATMOSPHERE_RELEASE_VERSION_MINOR, ATMOSPHERE_RELEASE_VERSION_MICRO);
          {
-@@ -1176,10 +1177,9 @@
+@@ -1217,10 +1214,9 @@ namespace ams {
          mitm::applet::g_vic_execute = ArmFileContains("exec");
          mitm::applet::g_dbg_armed   = ArmFileContains("dbg");
          mitm::applet::g_dump_armed  = ArmFileContains("dump");
@@ -1160,7 +1830,7 @@
          mitm::applet::g_bench_armed   = ArmFileContains("bench");
          mitm::applet::g_nvenc_armed   = ArmFileContains("nvenc");
          mitm::applet::g_nvjpg_armed   = ArmFileContains("jpg");
-@@ -1209,6 +1209,7 @@
+@@ -1263,6 +1259,7 @@ namespace ams {
          mitm::applet::g_nv1080_armed  = ArmFileContains("nv1080");
          mitm::applet::g_nv1080_n      = ArmFileNumber("nv1080", 120);
          mitm::applet::g_cap720_armed  = ArmFileContains("cap720");
@@ -1168,7 +1838,7 @@
          mitm::applet::g_anyfw_armed   = ArmFileContains("anyfw");
          mitm::applet::g_shot_enabled.store(ArmFileContains("shot"));
          mitm::applet::g_shot_combo.store(std::min(ArmFileNumber("shotkey", 0), 4u));
-@@ -1320,7 +1321,6 @@
+@@ -1376,7 +1373,6 @@ namespace ams {
          mitm::applet::SoundProbeStart();   /* v0.7.14 research: off without probe-sound.txt */
          mitm::applet::OvlProbeStart();     /* v0.7.14 research: off without probe-ovl.txt */
          mitm::applet::StartUsbOutReader();   /* v0.7.20: the viewer's messages over USB (not with net or webcam) */
@@ -1176,7 +1846,7 @@
          mitm::applet::StartVicWorker();
          mitm::applet::StartAppletWatch();   /* v0.7.10: an applet starting while we stream */
          /* M76: its own thread, so an mm:u or clkrst call that blocks can never
-@@ -1466,7 +1466,7 @@
+@@ -1522,7 +1518,7 @@ namespace ams::mitm::applet {
           * and 0 channels - viewers before v0.7.10 drop audio that is not
           * 48 kHz stereo - then the reason and two lines of text, each its own
           * transfer as the video's header and payload are. */
@@ -1185,7 +1855,7 @@
              struct Status { u32 version; u32 reason; char head[64]; char detail[120]; };
              static_assert(sizeof(Status) == 192);
              static const char *const text[][2] = {
-@@ -1483,7 +1483,7 @@
+@@ -1539,7 +1535,7 @@ namespace ams::mitm::applet {
                  { "Starting the stream...", "" },
                  { "Paused - the keyboard is open", "There is no memory left to stream while it is open. The stream comes back when you close it." },
                  { "This game draws above 1080p", "Switch Frame Tap streams up to 1920x1080." },
@@ -1194,7 +1864,7 @@
              };
              static_assert(sizeof(text) / sizeof(text[0]) == ViewerReason_UsbSlow + 1, "a text for every reason");
              if (reason >= sizeof(text) / sizeof(text[0])) { return; }
-@@ -1497,10 +1497,7 @@
+@@ -1553,10 +1549,7 @@ namespace ams::mitm::applet {
              std::snprintf(st.head, sizeof(st.head), "%s", text[reason][0]);
              std::snprintf(st.detail, sizeof(st.detail), "%s", text[reason][1]);
              std::memcpy(body_buf, std::addressof(st), sizeof(st));
@@ -1206,7 +1876,17 @@
              if (UsbPostWait(hdr_buf, sizeof(h), 300)) { static_cast<void>(UsbPostWait(body_buf, sizeof(st), 300)); }
          }
      }
-@@ -1544,24 +1541,7 @@
+@@ -1592,8 +1585,8 @@ namespace ams::mitm::applet {
+             if (n == 0) { continue; }
+             bool ok = false;
+             switch (link) {
++                case ReportLink::Net: ok = false; break;
+                 case ReportLink::Stream:  ok = UsbSendBuffer(g_report_hdr, sizeof(h), nullptr) && UsbSendBuffer(g_report_buf, n, nullptr); break;
+-                case ReportLink::Net:     ok = NetSendBuffer(g_report_hdr, sizeof(h)) && NetSendBuffer(g_report_buf, n); break;
+                 case ReportLink::UsbIdle: ok = UsbPostWait(g_report_hdr, sizeof(h), 300) && UsbPostWait(g_report_buf, static_cast<u32>(n), 300); break;
+             }
+             if (!ok) { g_report_on = false; LogLine("report: the send failed"); return false; }
+@@ -1639,25 +1632,6 @@ namespace ams::mitm::applet {
  
      bool UsbViewerPresent(u32 timeout_ms) {
          /* v0.7: a viewer connected over the network counts, and goes first */
@@ -1226,13 +1906,13 @@
 -                    static_cast<void>(NetSendBuffer(hello, sizeof(hello)));
 -                }
 -            }
+-            static_cast<void>(ViewerReportPump(ReportLink::Net, 64));   /* v0.7.24: Report a problem */
 -            return true;
 -        }
-+
          if (!UsbReady()) { return false; }
          /* v0.4: a webcam's "viewer" is a host that committed a stream */
          if (g_uvc_mode) {
-@@ -1622,11 +1602,7 @@
+@@ -1719,11 +1693,7 @@ namespace ams::mitm::applet {
  
      bool UsbPostAsync(const void *buf, size_t len, u32 *out_urb) {
          if (out_urb != nullptr) { *out_urb = 0; }
@@ -1245,7 +1925,7 @@
          if (::ams::g_usb_ep_in == nullptr) { return false; }
  
          u32 urb_id = 0;
-@@ -1654,11 +1630,7 @@
+@@ -1751,11 +1721,7 @@ namespace ams::mitm::applet {
  
      bool UsbWaitAsync(u32 urb, size_t *out_sent) {
          if (out_sent != nullptr) { *out_sent = 0; }
@@ -1258,7 +1938,23 @@
          if (::ams::g_usb_ep_in == nullptr) { return false; }
  
          ::Result rc = eventWait(std::addressof(::ams::g_usb_ep_in->CompletionEvent), ::ams::UsbTimeoutNs);
-@@ -1807,7 +1779,7 @@
+@@ -1806,6 +1772,7 @@ namespace ams::mitm::applet {
+                     /* v0.7.20: and it can ask again, so its keyframes may be far apart (usb_keyframe_interval) */
+                     case vm::Kind::Key:    g_viewer_key_request.store(true, std::memory_order_relaxed); g_viewer_can_ask.store(true, std::memory_order_relaxed); break;
+                     /* v0.7.16: "SFTC" - this viewer draws crops itself */
++                    case vm::Kind::Source: SetDockSourceEnabled(true); break;
+                     case vm::Kind::Crop:   g_viewer_crop.store(true, std::memory_order_relaxed); break;
+                     /* v0.7.17: "SFTD" - it records: the pictures cropped here, not in the viewer */
+                     case vm::Kind::NoCrop: g_viewer_crop.store(false, std::memory_order_relaxed); break;
+@@ -1813,6 +1780,7 @@ namespace ams::mitm::applet {
+                     case vm::Kind::Lock:   ViewerLockSize(true); break;
+                     case vm::Kind::Unlock: ViewerLockSize(false); break;
+                     case vm::Kind::Bye:
++                        SetDockSourceEnabled(false);
+                         g_viewer_crop.store(false, std::memory_order_relaxed);
+                         ViewerLockSize(false);
+                         VPadRelease("the viewer closed");
+@@ -1903,7 +1871,7 @@ namespace ams::mitm::applet {
      void UsbOutUnpark() { g_out_park.store(false); }
  
      bool UsbViewerSaidBye() {
@@ -1267,7 +1963,7 @@
          return g_out_bye.exchange(false);
      }
  
-@@ -1816,11 +1788,7 @@
+@@ -1912,11 +1880,7 @@ namespace ams::mitm::applet {
  
      bool UsbSendBuffer(const void *buf, size_t len, size_t *out_sent) {
          if (out_sent != nullptr) { *out_sent = 0; }
@@ -1280,9 +1976,12 @@
          if (::ams::g_usb_ep_in == nullptr) { return false; }
  
          const u8 *p = static_cast<const u8 *>(buf);
+diff --git a/tier4/applet-mitm/source/applet_mitm_net.cpp b/tier4/applet-mitm/source/applet_mitm_net.cpp
+deleted file mode 100644
+index 13cbd75..0000000
 --- a/tier4/applet-mitm/source/applet_mitm_net.cpp
 +++ /dev/null
-@@ -1,372 +0,0 @@
+@@ -1,374 +0,0 @@
 -/*
 - * v0.7 network transport - see applet_mitm_net.hpp. Socket setup after
 - * SysDVR's sysmodule (GPL-2.0, sysmodule/source/net/sockets.c).
@@ -1522,6 +2221,8 @@
 -                                case vm::Kind::Unlock: ViewerLockSize(false); break;
 -                                /* v0.7.20: its controller */
 -                                case vm::Kind::Pad:    VPadFromViewer(vm::ReadPad(got + k)); break;
+-                                /* v0.7.24: Report a problem */
+-                                case vm::Kind::Report: ViewerWantsReport(); break;
 -                                default: break;
 -                            }
 -                            k += m.len;
@@ -1655,6 +2356,9 @@
 -    }
 -
 -}
+diff --git a/tier4/applet-mitm/source/applet_mitm_net.hpp b/tier4/applet-mitm/source/applet_mitm_net.hpp
+deleted file mode 100644
+index 6ed4948..0000000
 --- a/tier4/applet-mitm/source/applet_mitm_net.hpp
 +++ /dev/null
 @@ -1,55 +0,0 @@
@@ -1713,17 +2417,17 @@
 -    u32 NetBusyPercent();
 -
 -}
+diff --git a/tier4/applet-mitm/source/applet_mitm_nv.cpp b/tier4/applet-mitm/source/applet_mitm_nv.cpp
+index 2310939..0ffe34d 100644
 --- a/tier4/applet-mitm/source/applet_mitm_nv.cpp
 +++ b/tier4/applet-mitm/source/applet_mitm_nv.cpp
-@@ -30,6 +30,7 @@
-  */
- #include "applet_mitm_nv.hpp"
- #include "applet_mitm_am.hpp"
+@@ -1,3 +1,5 @@
 +#include "dock_profile.hpp"
- #include "applet_mitm_sm.hpp"
- #include "applet_mitm_log.hpp"
- #include "applet_mitm_dmdbg.hpp"
-@@ -51,7 +52,6 @@
++#include "applet_mitm_am.hpp"
+ /*
+  * applet-mitm - hand-rolled nvdrv access + VIC hardware blit.
+  *
+@@ -51,7 +53,6 @@
  #include "applet_mitm_donor.hpp"
  #include "applet_mitm_audio.hpp"
  #include "applet_mitm_uvc.hpp"
@@ -1731,7 +2435,7 @@
  #include "applet_mitm_slotmatch.hpp"
  #include "applet_mitm_idlework.hpp"
  #include "applet_mitm_gop.hpp"
-@@ -70,6 +70,7 @@
+@@ -70,6 +71,7 @@ namespace ams::mitm::applet {
      constinit std::atomic<u64> g_applet_target_pid{0};
      constinit std::atomic<u64> g_present_pid{0};
      constinit std::atomic<u64> g_live_pid{0};
@@ -1739,7 +2443,49 @@
      constinit std::atomic<u64> g_app_present_tick{0};
  
      namespace {
-@@ -8212,19 +8213,9 @@
+@@ -1952,6 +1954,7 @@ namespace ams::mitm::applet {
+     constinit std::atomic<bool> g_viewer_key_request{false};
+     constinit std::atomic<bool> g_viewer_can_ask{false};
+     constinit std::atomic<bool> g_viewer_crop{false};
++    constinit std::atomic<bool> g_viewer_dock_source{false};
+     /* v0.7.18: close the engines and set up again on the full donor (DonorCanGrow) */
+     constinit std::atomic<bool> g_donor_regrow{false};
+     constinit std::atomic<u32> g_size_lock{0};
+@@ -2999,6 +3002,14 @@ namespace ams::mitm::applet {
+         };
+         static_assert(sizeof(SftHdrWire) == 32, "must match sft_hdr_t in tools/raw-recv/raw-recv.c");
+ 
++        /* Optional dock metadata, SFTR v2 layout unchanged. Stock viewers
++         * ignore unknown bits. Only an explicit UI source permits menu buffering. */
++        u16 DockSourceFlags() {
++            if (!g_viewer_dock_source.load(std::memory_order_relaxed)) { return 0; }
++            return static_cast<u16>(0x0100u | (g_ui_session_active.load(std::memory_order_relaxed) ? 0x0200u : 0u));
++        }
++
++
+         /* ---- M60: CPU point-sample downscale, no VIC ---------------------
+          * M59c measured the VIC at 119,023 us per full-frame blit - 7x the
+          * whole 60 fps budget - and that is the lesser problem. nvnflinger
+@@ -3860,6 +3871,7 @@ namespace ams::mitm::applet {
+                     os::SleepThread(TimeSpan::FromMilliSeconds(200));
+                 }
+                 bool presenting = g_queue_count.load(std::memory_order_relaxed) != q_before;
++                if (have_app && DockGameBackground(pid.value)) { presenting = false; }
+                 /* v0.7.14: whose frames they were - the Album in front of a
+                  * suspended game presents, the game does not */
+                 bool applet_target = false;
+@@ -8330,6 +8342,10 @@ namespace ams::mitm::applet {
+                 if (g_app_excluded.load(std::memory_order_relaxed)) { why = "this app was excluded"; end = StreamEnd::Disabled; break; }
+                 if (g_ui_session_active.load(std::memory_order_relaxed) && g_game_presented_in_ui.load(std::memory_order_relaxed)) { why = "a game is on screen"; end = StreamEnd::GameGone; break; }   /* v0.7.14 */
+                 if (g_detach_on_home && !g_ui_session_active.load(std::memory_order_relaxed)) {
++                    if (g_ui_stream_armed && DockGameBackground(g_live_pid.load(std::memory_order_relaxed))) {
++                        LogLine("home: explicit AM background - switching to UI capture");
++                        why = "AM background"; end = StreamEnd::GameGone; break;
++                    }
+                     const u64 qt = g_queue_tick.load(std::memory_order_relaxed);
+                     if (qt != 0) {
+                         const u64 age_ms = armTicksToNs(armGetSystemTick() - qt) / UINT64_C(1000000);
+@@ -8441,19 +8457,9 @@ namespace ams::mitm::applet {
                  LogLine("   ---- H.264 STREAM OVER USB (M83): %u frames, IDR-only, QP %u, BT.709 ----", nframes, qp);
              }
              if (g_stream_stage[0] == nullptr || g_stream_stage[1] == nullptr) { LogLine("   nvstream: no stage buffers"); return StreamEnd::Failed; }
@@ -1761,7 +2507,7 @@
              ON_SCOPE_EXIT { ClockWatchStop(); };
              NvfSession s;
              if (geo != nullptr && !s.SetGeometry(*geo, "nvstream")) { VicStage("ns:geometry"); return StreamEnd::Failed; }
-@@ -8262,6 +8253,9 @@
+@@ -8494,6 +8500,9 @@ namespace ams::mitm::applet {
               * menu's 720p goes up to 1080p, a 1080p picture down to 720p, and the
               * MP4 stays one file (#44) */
              u32 lock = (live && !uvc) ? g_size_lock.load(std::memory_order_relaxed) : 0;
@@ -1771,7 +2517,7 @@
              if (lock == ~0u) {
                  lock = full1080 ? (1920u << 16 | 1080u) : (1280u << 16 | 720u);
                  g_size_lock.store(lock, std::memory_order_relaxed);
-@@ -8338,7 +8332,7 @@
+@@ -8570,7 +8579,7 @@ namespace ams::mitm::applet {
              constexpr u32 ProductionVariant = 3;
              u32 ab_variant = 0;
              /* v0.7: the QP this stream codes at now - the quality setting, or
@@ -1780,7 +2526,7 @@
              u8 cur_qp = qp;
              auto prep_p = [&](u32 v) {
                  u8 *ps = s.x.a + L.off_setup_p;
-@@ -8392,9 +8386,7 @@
+@@ -8624,9 +8633,7 @@ namespace ams::mitm::applet {
              /* v0.6: the experiment's window (one variant) */
              u64 ab_bytes_p = 0, ab_bytes_i = 0, ab_intra = 0, ab_inter = 0, ab_qp = 0, ab_t0 = armTicksToNs(armGetSystemTick());
              u32 ab_np = 0, ab_ni = 0, ab_frames = 0, ab_window = 0;
@@ -1791,23 +2537,54 @@
              const bool ab = live && g_nvab_armed && gop != 0;
              if (ab) { LogLine("   nvab: bitrate experiment - P-frame variants A/B/C/D, 600 frames each, repeating"); }
              const char *why = "all frames sent";
-@@ -8614,6 +8606,9 @@
+@@ -8776,7 +8783,7 @@ namespace ams::mitm::applet {
+                         SftHdrWire ah = {};
+                         ah.magic = 0x52544653u;
+                         ah.version = 2;
+-                        ah.flags = 8;
++                        ah.flags = static_cast<u16>(8u | DockSourceFlags());
+                         ah.width = 48000; ah.height = 2;
+                         ah.length = static_cast<u32>(an);
+                         ah.kind = audio_seq++;
+@@ -8806,7 +8813,7 @@ namespace ams::mitm::applet {
+                 SftHdrWire h = {};
+                 h.magic = 0x52544653u;        /* "SFTR" */
+                 h.version = 2;
+-                h.flags = static_cast<u16>(2 | (f.is_idr ? 4 : 0) | (f.crop != 0 ? 32 : 0) | (f.crop != 0 && f.center ? 64 : 0) | VPadHdrFlag());   /* bit 1: H.264 AU; bit 2: IDR; bit 5: crop; bit 6: it is centred; v0.7.20 bit 7: send the controller */
++                h.flags = static_cast<u16>(2 | (f.is_idr ? 4 : 0) | (f.crop != 0 ? 32 : 0) | (f.crop != 0 && f.center ? 64 : 0) | VPadHdrFlag() | DockSourceFlags());   /* bit 1: H.264 AU; bit 2: IDR; bit 5: crop; bit 6: it is centred; v0.7.20 bit 7: send the controller */
+                 h.width = L.w; h.height = L.h;
+                 h.stride = static_cast<u32>(age / 1000);               /* M85: console-side age, us */
+                 h.length = payload;
+@@ -8870,6 +8877,13 @@ namespace ams::mitm::applet {
              /* M97: the overlay's fps readout, refreshed about once a second */
              u64 o_t0 = loop_t0;
              u32 o_sent0 = 0, o_q0 = q0;
-+            const unsigned profile_fps=g_stream_fps.load(std::memory_order_relaxed);
++            /* UI and game have separate capture sessions. HOME stays smooth;
++             * the configured game cap is read again on every game session. */
++            const bool menu_session=AudioMenuSource();
++            const unsigned profile_fps=sft::dock::CaptureFps(
++                g_stream_fps.load(std::memory_order_relaxed),menu_session);
 +            sft::dock::CapturePacer profile_pacer(profile_fps);
-+            LogLine("dock: capture profile cap %u fps, %s",profile_fps,g_cap720_armed?"720p":"1080p");
++            LogLine("dock: %s capture cap %u fps, game profile %s",menu_session?"menu":"game",profile_fps,g_cap720_armed?"720p":"1080p");
              for (u32 i = 0; i < nframes; ++i) {
                  u64 rn = 0; u32 sg = 0;
                  const u64 t0 = armTicksToNs(armGetSystemTick());
-@@ -8708,6 +8703,16 @@
-                 if (pipe && fl.active) {
+@@ -8886,6 +8900,10 @@ namespace ams::mitm::applet {
+                     why = "a game is on screen"; end = StreamEnd::GameGone; break;
+                 }
+                 if (live && g_detach_on_home && !g_ui_session_active.load(std::memory_order_relaxed)) {
++                    if (g_ui_stream_armed && DockGameBackground(g_live_pid.load(std::memory_order_relaxed))) {
++                        LogLine("home: explicit AM background - switching to UI capture");
++                        why = "AM background"; end = StreamEnd::GameGone; break;
++                    }
+                     const u64 qt = g_queue_tick.load(std::memory_order_relaxed);
+                     if (qt != 0) {
+                         const u64 age_ms = armTicksToNs(armGetSystemTick() - qt) / UINT64_C(1000000);
+@@ -8961,6 +8979,14 @@ namespace ams::mitm::applet {
                      s.idle_work = { [](void *p) -> bool { return (*static_cast<decltype(hook) *>(p))(); }, std::addressof(hook) };
                  }
-+                if(live) {
-+                    /* The previous encode is sent while waiting for the next
-+                     * capture slot, not held back by the FPS limiter. */
+                 s.ip_hold = live && ShotRequestPending();   /* a screenshot needs the copy */
++                if (live) {
 +                    while(profile_pacer.Delay(armTicksToNs(armGetSystemTick()))>0) {
 +                        if(hook()){if(hook_stop)break;}
 +                        os::SleepThread(TimeSpan::FromMicroSeconds(250));
@@ -1818,7 +2595,7 @@
                  const bool got = s.Capture(dbg, slot_base, std::addressof(rn), std::addressof(sg), std::addressof(dropped));
                  if (got && early) { s.idle_work.Poll(); }   /* NVENC done during the copy: send before the VIC */
                  s.idle_work = {};
-@@ -8734,29 +8739,6 @@
+@@ -8987,29 +9013,6 @@ namespace ams::mitm::applet {
                  /* v0.6: the experiment - every 600 frames, log the window and
                   * move to the next variant, from an IDR (the previous frame's
                   * encode was collected above: the P setup is free) */
@@ -1848,7 +2625,7 @@
                  if (ab && ab_frames >= 600) {
                      const u64 now_ab = armTicksToNs(armGetSystemTick());
                      const u64 mbs = ab_intra + ab_inter;
-@@ -8777,14 +8759,7 @@
+@@ -9030,14 +9033,7 @@ namespace ams::mitm::applet {
                      prep_p(ab_variant);
                      need_idr = true;
                  }
@@ -1864,7 +2641,7 @@
                  if (live && g_viewer_key_request.exchange(false, std::memory_order_relaxed)) { need_idr = true; ++key_requests; }
                  /* Over USB nothing is lost either, and a viewer that needs a
                   * keyframe asks for one (SFTK) or gets one from the >500 ms
-@@ -8792,18 +8767,14 @@
+@@ -9045,18 +9041,14 @@ namespace ams::mitm::applet {
                   * (Run AG: 207 KB vs 10.5 KB): every 60 frames it was a
                   * once-a-second spike in encode, transfer and decode time -
                   * live USB uses usb_keyframe_interval (applet_mitm_gop.hpp) */
@@ -1886,7 +2663,7 @@
                  }
                  if (gop == 0 || need_idr || pos >= gop_now) { pos = 0; }
                  NvfJob j;
-@@ -8921,11 +8892,7 @@
+@@ -9175,11 +9167,7 @@ namespace ams::mitm::applet {
                              static_cast<unsigned long long>(n_p ? s_bytes_p / n_p : 0), hz,
                              static_cast<unsigned long long>(gw_x10 / 10), static_cast<unsigned long long>(gw_x10 % 10));
                      DebugPumpLogStats("nvstream");
@@ -1899,19 +2676,76 @@
                  }
                  /* hand the core back: every thread in this process shares core 3
                   * with the IPC thread that answers the game (M60b) */
+@@ -9226,7 +9214,7 @@ namespace ams::mitm::applet {
+              * until the next stream's first frame is out. */
+             if (end == StreamEnd::GameGone || end == StreamEnd::Reconfigure) { LogDefer(true); }
+             LogLine("   nvstream: stopped: %s", why);
+-            if (end == StreamEnd::ViewerGone) { g_viewer_crop.store(false, std::memory_order_relaxed); g_size_lock.store(0, std::memory_order_relaxed); }   /* v0.7.16: the next viewer says again */
++            if (end == StreamEnd::ViewerGone) { SetDockSourceEnabled(false); g_viewer_crop.store(false, std::memory_order_relaxed); g_size_lock.store(0, std::memory_order_relaxed); }   /* v0.7.16: the next viewer says again */
+             if (s.center_frames != 0) {   /* v0.7.16 */
+                 LogLine("   nvstream: a centred crop in %u frames (the viewer showed only the middle)", s.center_frames);
+             }
+diff --git a/tier4/applet-mitm/source/applet_mitm_nv.hpp b/tier4/applet-mitm/source/applet_mitm_nv.hpp
+index 58057ed..f80c5af 100644
 --- a/tier4/applet-mitm/source/applet_mitm_nv.hpp
 +++ b/tier4/applet-mitm/source/applet_mitm_nv.hpp
-@@ -183,6 +183,7 @@
+@@ -187,6 +187,8 @@ namespace ams::mitm::applet {
+      * v0.7.16) get the crop scaled on the console instead: an unknown flag
       * made the Android app drop the connection. Cleared when the viewer goes. */
      extern std::atomic<bool> g_viewer_crop;
-     extern std::atomic<bool> g_viewer_dock_source;
++    extern std::atomic<bool> g_viewer_dock_source;
 +    extern std::atomic<u32> g_stream_fps;
      /* v0.7.18: the viewer records ("SFTL"): the stream keeps one size, the VIC
       * scaling the picture to it, so a recording stays one file (#44). 0: not
       * locked; ~0: lock at the next session's size; else w << 16 | h. "SFTU",
+diff --git a/tier4/applet-mitm/source/applet_mitm_service.cpp b/tier4/applet-mitm/source/applet_mitm_service.cpp
+index b59ace9..d0f0d1e 100644
+--- a/tier4/applet-mitm/source/applet_mitm_service.cpp
++++ b/tier4/applet-mitm/source/applet_mitm_service.cpp
+@@ -5,6 +5,7 @@
+ #include "applet_mitm_log.hpp"
+ #include "applet_mitm_gbuf.hpp"
+ #include "applet_mitm_nv.hpp"
++#include "applet_mitm_am.hpp"
+ #include "applet_mitm_control.hpp"
+ #include "applet_mitm_uibinder.hpp"
+ #include <atomic>
+@@ -331,7 +332,7 @@ namespace ams::mitm::applet {
+             if (album) { g_applet_target_pid.store(ci.process_id.value, std::memory_order_relaxed); }
+             else if (ci.process_id.value == g_app_pid.load(std::memory_order_relaxed)) { g_app_present_tick.store(armGetSystemTick(), std::memory_order_relaxed); }
+             if (g_ui_session_active.load(std::memory_order_relaxed)) {
+-                g_game_presented_in_ui.store(true, std::memory_order_relaxed);
++                if (!DockGameBackground(ci.process_id.value)) { g_game_presented_in_ui.store(true, std::memory_order_relaxed); }
+             } else {
+                 g_present_pid.store(ci.process_id.value, std::memory_order_relaxed);
+                 RecordPresent(qs, have_fence, fn, fv, xf, crop);
+diff --git a/tier4/applet-mitm/source/applet_mitm_viewermsg.hpp b/tier4/applet-mitm/source/applet_mitm_viewermsg.hpp
+index 51da35a..95224e8 100644
+--- a/tier4/applet-mitm/source/applet_mitm_viewermsg.hpp
++++ b/tier4/applet-mitm/source/applet_mitm_viewermsg.hpp
+@@ -31,7 +31,7 @@ namespace sft::viewermsg {
+      * The stick directions (bits 16-17, 20-27) come from the sticks. */
+     constexpr uint64_t PadButtons = 0xFFFFull | (1ull << 18) | (1ull << 19);
+ 
+-    enum class Kind { Skip, Partial, Key, Crop, NoCrop, Lock, Unlock, Bye, Pad, Report };
++    enum class Kind { Skip, Partial, Key, Crop, NoCrop, Lock, Unlock, Bye, Pad, Report, Source };
+ 
+     struct Msg { Kind kind; size_t len; };
+ 
+@@ -41,6 +41,7 @@ namespace sft::viewermsg {
+         if (n < 4) { return { Kind::Partial, 0 }; }
+         if (std::memcmp(p, "SFT", 3) != 0) { return { Kind::Skip, 1 }; }
+         switch (p[3]) {
++            case 'M': return { Kind::Source, 4 }; /* optional dock source metadata */
+             case 'K': return { Kind::Key, 4 };
+             case 'C': return { Kind::Crop, 4 };
+             case 'D': return { Kind::NoCrop, 4 };
+diff --git a/tier4/applet-mitm/source/dock_profile.hpp b/tier4/applet-mitm/source/dock_profile.hpp
+new file mode 100644
+index 0000000..8b6d0b1
 --- /dev/null
 +++ b/tier4/applet-mitm/source/dock_profile.hpp
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,34 @@
 +#pragma once
 +#include <cstdint>
 +#include <cstring>
@@ -1924,6 +2758,7 @@
 +        return -1;
 +    }
 +    constexpr unsigned ProfileFps(int profile) { return profile==1?60:30; }
++    constexpr unsigned CaptureFps(unsigned game_fps,bool menu) { return menu?60:(game_fps==60?60:30); }
 +    constexpr bool Profile720(int profile) { return profile==0 || profile==1; }
 +
 +    /* Absolute monotonic deadlines with rational periods. Late slots are
@@ -1945,9 +2780,19 @@
 +        }
 +    };
 +}
+diff --git a/tier4/applet-mitm/source/dock_volume.hpp b/tier4/applet-mitm/source/dock_volume.hpp
+new file mode 100644
+index 0000000..047d888
+--- /dev/null
++++ b/tier4/applet-mitm/source/dock_volume.hpp
+@@ -0,0 +1,2 @@
++#pragma once
++#include "stream_volume.hpp"
+diff --git a/tier4/applet-mitm/test/armfile_test.cpp b/tier4/applet-mitm/test/armfile_test.cpp
+index 40cb35d..fae1af6 100644
 --- a/tier4/applet-mitm/test/armfile_test.cpp
 +++ b/tier4/applet-mitm/test/armfile_test.cpp
-@@ -136,89 +136,89 @@
+@@ -136,89 +136,89 @@ int main() {
      }
  
      /* M98: the release config */
@@ -1958,150 +2803,152 @@
 -    ExpectRelease("qp=99\nkeyframe_interval=0\nstart_delay=-3\nmax_resolution=4k\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("; quality=low\n#qp=30\nallow_untested_firmware = 1", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 anyfw audio");
 -    ExpectRelease("myquality=low\nquality_x=low\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("# comment\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("[stream]\r\nquality=low\r\nkeyframe_interval = 30\r\nmax_resolution = 720\r\n", "vic exec dbg usb live nvqp=28 nvgop=30 wait=20 cap720 audio streamfps=30");
-+    ExpectRelease("quality=high\nqp=22\nstart_delay=5\n", "vic exec dbg usb live nvqp=22 nvgop=60 wait=5 audio streamfps=30");
-+    ExpectRelease("qp=99\nkeyframe_interval=0\nstart_delay=-3\nmax_resolution=4k\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("; quality=low\n#qp=30\nallow_untested_firmware = 1", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 anyfw audio streamfps=30");
-+    ExpectRelease("myquality=low\nquality_x=low\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("# comment\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("[stream]\r\nquality=low\r\nkeyframe_interval = 30\r\nmax_resolution = 720\r\n", "vic exec dbg usb live nvqp=28 nvgop=30 wait=20 cap720 audio streamfps=30 streamvol=100");
++    ExpectRelease("quality=high\nqp=22\nstart_delay=5\n", "vic exec dbg usb live nvqp=22 nvgop=60 wait=5 audio streamfps=30 streamvol=100");
++    ExpectRelease("qp=99\nkeyframe_interval=0\nstart_delay=-3\nmax_resolution=4k\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("; quality=low\n#qp=30\nallow_untested_firmware = 1", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 anyfw audio streamfps=30 streamvol=100");
++    ExpectRelease("myquality=low\nquality_x=low\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.3: audio is on unless audio = 0 */
 -    ExpectRelease("audio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20");
 -    ExpectRelease("audio = 1\nquality = low\n", "vic exec dbg usb live nvqp=28 nvgop=60 wait=20 audio");
-+    ExpectRelease("audio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30");
-+    ExpectRelease("audio = 1\nquality = low\n", "vic exec dbg usb live nvqp=28 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("audio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30 streamvol=100");
++    ExpectRelease("audio = 1\nquality = low\n", "vic exec dbg usb live nvqp=28 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.4: webcam mode */
 -    ExpectRelease("usb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio uvc");
 -    ExpectRelease("usb_mode = viewer\naudio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20");
 -    ExpectRelease("usb_mode = Webcam2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("usb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("usb_mode = viewer\naudio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30");
-+    ExpectRelease("usb_mode = Webcam2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("usb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = viewer\naudio = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = Webcam2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.6: the bitrate experiment */
 -    ExpectRelease("encoder_test = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nvab");
-+    ExpectRelease("encoder_test = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nvab streamfps=30");
++    ExpectRelease("encoder_test = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nvab streamfps=30 streamvol=100");
      /* v0.7: the network transport */
 -    ExpectRelease("network = 1\nquality = medium\n", "vic exec dbg net live nvqp=24 nvgop=60 wait=20 audio");
 -    ExpectRelease("homebrew = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nohb");
-+    ExpectRelease("network = 1\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("homebrew = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nohb streamfps=30");
++    ExpectRelease("network = 1\nquality = medium\n", "vic exec dbg usb live nvqp=24 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("homebrew = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nohb streamfps=30 streamvol=100");
      /* v0.7: one connection at a time */
 -    ExpectRelease("connection = network\n", "vic exec dbg net live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("connection = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio uvc");
-+    ExpectRelease("connection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("connection = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("connection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("connection = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.7.7: the uncompressed webcam */
 -    ExpectRelease("connection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio uvc uvcraw");
 -    ExpectRelease("usb_mode = webcam\nconnection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio uvc uvcraw");
 -    ExpectRelease("connection = webcam-anything\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("connection = usb\nusb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("usb_mode = webcam\nconnection = network\n", "vic exec dbg net live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("connection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("usb_mode = webcam\nconnection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("connection = webcam-anything\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("connection = usb\nusb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("usb_mode = webcam\nconnection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("connection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = webcam\nconnection = webcam-any\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("connection = webcam-anything\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("connection = usb\nusb_mode = webcam\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("usb_mode = webcam\nconnection = network\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* M99: screenshots */
 -    ExpectRelease("screenshot = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio");
 -    ExpectRelease("screenshot = 1\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=2 audio");
 -    ExpectRelease("screenshot = 0\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("screenshot = 1\nscreenshot_buttons = 9\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio");
-+    ExpectRelease("screenshot = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
-+    ExpectRelease("screenshot = 1\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=2 audio streamfps=30");
-+    ExpectRelease("screenshot = 0\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("screenshot = 1\nscreenshot_buttons = 9\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
++    ExpectRelease("screenshot = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=2 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 0\nscreenshot_buttons = 2\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 9\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
      /* a comment word must not arm a flag the way an arm-file token would */
 -    ExpectRelease("# grc dump nvp\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("# grc dump nvp\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("# grc dump nvp\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* default on; only detach_on_home=0 emits nodethome */
 -    ExpectRelease("detach_on_home = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome");
-+    ExpectRelease("detach_on_home = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome streamfps=30");
++    ExpectRelease("detach_on_home = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome streamfps=30 streamvol=100");
      /* v0.7.12: early collection (PR #12) - on by default, 0 or ab emit a token */
 -    ExpectRelease("early_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyoff");
 -    ExpectRelease("early_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab");
 -    ExpectRelease("early_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("early_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyoff streamfps=30");
-+    ExpectRelease("early_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab streamfps=30");
-+    ExpectRelease("early_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("early_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyoff streamfps=30 streamvol=100");
++    ExpectRelease("early_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab streamfps=30 streamvol=100");
++    ExpectRelease("early_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.7.21: mid-read collection - the default (no token) is the build's, 0 / 1 / ab say so */
 -    ExpectRelease("mid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midoff");
 -    ExpectRelease("mid_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midon");
 -    ExpectRelease("mid_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midab");
 -    ExpectRelease("early_collect = ab\nmid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab midoff");
-+    ExpectRelease("mid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midoff streamfps=30");
-+    ExpectRelease("mid_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midon streamfps=30");
-+    ExpectRelease("mid_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midab streamfps=30");
-+    ExpectRelease("early_collect = ab\nmid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab midoff streamfps=30");
++    ExpectRelease("mid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midoff streamfps=30 streamvol=100");
++    ExpectRelease("mid_collect = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midon streamfps=30 streamvol=100");
++    ExpectRelease("mid_collect = ab\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio midab streamfps=30 streamvol=100");
++    ExpectRelease("early_collect = ab\nmid_collect = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio earlyab midoff streamfps=30 streamvol=100");
      ExpectContains("vic exec dbg usb live midoff", "mid", false);
      /* v0.7.12: screen off while streaming */
 -    ExpectRelease("screen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio screenoff");
 -    ExpectRelease("screen_off = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("detach_on_home = 0\nscreen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome screenoff");
-+    ExpectRelease("screen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio screenoff streamfps=30");
-+    ExpectRelease("screen_off = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("detach_on_home = 0\nscreen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome screenoff streamfps=30");
++    ExpectRelease("screen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio screenoff streamfps=30 streamvol=100");
++    ExpectRelease("screen_off = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("detach_on_home = 0\nscreen_off = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio nodethome screenoff streamfps=30 streamvol=100");
      /* v0.7.11: screenshots next to the system's */
 -    ExpectRelease("screenshot = 1\nscreenshot_location = album\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 shotalbum audio");
 -    ExpectRelease("screenshot = 1\nscreenshot_location = app\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio");
-+    ExpectRelease("screenshot = 1\nscreenshot_location = album\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 shotalbum audio streamfps=30");
-+    ExpectRelease("screenshot = 1\nscreenshot_location = app\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
++    ExpectRelease("screenshot = 1\nscreenshot_location = album\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 shotalbum audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_location = app\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
      /* v0.7.11: custom combos (ZR = bit 9 = 512, Down = bit 15 = 32768) */
 -    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = ZR+Down+Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 shotcap audio");
 -    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = zr + down\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 audio");
 -    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=0 shotcap audio");
 -    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio");
 -    ExpectRelease("detach_on_home = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = ZR+Down+Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 shotcap audio streamfps=30");
-+    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = zr + down\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 audio streamfps=30");
-+    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=0 shotcap audio streamfps=30");
-+    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30");
-+    ExpectRelease("detach_on_home = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = ZR+Down+Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 shotcap audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = zr + down\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=33280 audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\nscreenshot_custom = Capture\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=4 shotmask=0 shotcap audio streamfps=30 streamvol=100");
++    ExpectRelease("screenshot = 1\nscreenshot_buttons = 4\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 shot shotkey=0 audio streamfps=30 streamvol=100");
++    ExpectRelease("detach_on_home = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.7.14: the HOME menu and the overlays (beta) */
 -    ExpectRelease("home_menu = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu");
 -    ExpectRelease("overlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays");
 -    ExpectRelease("overlays = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("home_menu = 1\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu overlays");
-+    ExpectRelease("home_menu = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu streamfps=30");
-+    ExpectRelease("overlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays streamfps=30");
-+    ExpectRelease("overlays = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("home_menu = 1\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu overlays streamfps=30");
++    ExpectRelease("home_menu = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu streamfps=30 streamvol=100");
++    ExpectRelease("overlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays streamfps=30 streamvol=100");
++    ExpectRelease("overlays = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("home_menu = 1\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio homemenu overlays streamfps=30 streamvol=100");
      /* v0.7.18: homebrew told the console is docked */
 -    ExpectRelease("homebrew_docked = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked");
 -    ExpectRelease("homebrew_docked = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("homebrew_docked = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked streamfps=30");
-+    ExpectRelease("homebrew_docked = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("homebrew_docked = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked streamfps=30 streamvol=100");
++    ExpectRelease("homebrew_docked = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.7.20: the viewer's controller */
 -    ExpectRelease("viewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio vinput");
 -    ExpectRelease("viewer_input = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
 -    ExpectRelease("homebrew_docked = 1\nviewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked vinput");
-+    ExpectRelease("viewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio vinput streamfps=30");
-+    ExpectRelease("viewer_input = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
-+    ExpectRelease("homebrew_docked = 1\nviewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked vinput streamfps=30");
++    ExpectRelease("viewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio vinput streamfps=30 streamvol=100");
++    ExpectRelease("viewer_input = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
++    ExpectRelease("homebrew_docked = 1\nviewer_input = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio hbdocked vinput streamfps=30 streamvol=100");
      /* v0.7.20: docked pictures between 720p and 1080p scaled up (#65) */
 -    ExpectRelease("scale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio scale1080");
 -    ExpectRelease("scale_to_1080 = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("scale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio scale1080 streamfps=30");
-+    ExpectRelease("scale_to_1080 = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("scale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio scale1080 streamfps=30 streamvol=100");
++    ExpectRelease("scale_to_1080 = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      /* v0.7.20: memory boost while streaming */
 -    ExpectRelease("memory_boost = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost");
 -    ExpectRelease("memory_boost = 1\nusb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost usbgop=0");
 -    ExpectRelease("max_resolution = 720\nscale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 cap720 audio scale1080");
-+    ExpectRelease("memory_boost = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost streamfps=30");
-+    ExpectRelease("memory_boost = 1\nusb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost usbgop=0 streamfps=30");
-+    ExpectRelease("max_resolution = 720\nscale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 cap720 audio scale1080 streamfps=30");
++    ExpectRelease("memory_boost = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost streamfps=30 streamvol=100");
++    ExpectRelease("memory_boost = 1\nusb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio memboost usbgop=0 streamfps=30 streamvol=100");
++    ExpectRelease("max_resolution = 720\nscale_to_1080 = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 cap720 audio scale1080 streamfps=30 streamvol=100");
      /* usb_keyframe_interval: a token only when set, 0..250 */
 -    ExpectRelease("usb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0");
 -    ExpectRelease("usb_keyframe_interval = 120\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays usbgop=120");
 -    ExpectRelease("usb_keyframe_interval = 999\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio");
-+    ExpectRelease("usb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0 streamfps=30");
-+    ExpectRelease("usb_keyframe_interval = 120\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays usbgop=120 streamfps=30");
-+    ExpectRelease("usb_keyframe_interval = 999\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30");
++    ExpectRelease("usb_keyframe_interval = 0\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0 streamfps=30 streamvol=100");
++    ExpectRelease("usb_keyframe_interval = 120\noverlays = 1\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio overlays usbgop=120 streamfps=30 streamvol=100");
++    ExpectRelease("usb_keyframe_interval = 999\n", "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio streamfps=30 streamvol=100");
      {
          const char *arm = "vic exec dbg usb live nvqp=20 nvgop=60 wait=20 audio usbgop=0";
          if (af::Number(arm, std::strlen(arm), "usbgop", 240) != 0) { std::printf("FAIL usbgop=0 not read\n"); ++g_fail; }
+diff --git a/tier4/applet-mitm/test/gop_test.cpp b/tier4/applet-mitm/test/gop_test.cpp
+index 2007294..5858f74 100644
 --- a/tier4/applet-mitm/test/gop_test.cpp
 +++ b/tier4/applet-mitm/test/gop_test.cpp
-@@ -12,18 +12,15 @@
+@@ -12,18 +12,15 @@ static void Expect(unsigned got, unsigned want, const char *what) {
  
  int main() {
      //                 net    live   uvc    gop  ask    wired  usbgop
@@ -2129,3 +2976,20 @@
      std::printf("%s (%d failure%s)\n", g_fail == 0 ? "keyframe spacing OK" : "FAILED", g_fail, g_fail == 1 ? "" : "s");
      return g_fail == 0 ? 0 : 1;
  }
+diff --git a/tier4/applet-mitm/test/stream_volume_test.cpp b/tier4/applet-mitm/test/stream_volume_test.cpp
+index 7360214..afd89a6 100644
+--- a/tier4/applet-mitm/test/stream_volume_test.cpp
++++ b/tier4/applet-mitm/test/stream_volume_test.cpp
+@@ -36,10 +36,10 @@ int main() {
+ 
+     const char network[]="connection=network\nstream_volume=40\n";
+     n=BuildReleaseArm(network,sizeof(network)-1,arm,sizeof arm);
+-    assert(n && Contains(arm,n,"net") && !Contains(arm,n,"usb") && Number(arm,n,"streamvol",100)==40);
++    assert(n && !Contains(arm,n,"net") && Contains(arm,n,"usb") && Number(arm,n,"streamvol",100)==40);
+     const char webcam[]="connection=webcam\nstream_volume=0\n";
+     n=BuildReleaseArm(webcam,sizeof(webcam)-1,arm,sizeof arm);
+-    assert(n && Contains(arm,n,"uvc") && Contains(arm,n,"usb") && Number(arm,n,"streamvol",100)==0);
++    assert(n && !Contains(arm,n,"uvc") && Contains(arm,n,"usb") && Number(arm,n,"streamvol",100)==0);
+     const char invalid[]="stream_volume=oops\n";
+     n=BuildReleaseArm(invalid,sizeof(invalid)-1,arm,sizeof arm);
+     assert(n && Number(arm,n,"streamvol",100)==100);

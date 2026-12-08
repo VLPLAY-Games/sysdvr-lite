@@ -1,4 +1,4 @@
-# Frame Tap receiver — sysdvr-lite 2.0.0
+# Frame Tap receiver — sysdvr-lite 2.1.0
 
 USB SFTR v2 receiver, Cedrus stateless H.264 decoder, DMA-BUF/Panfrost conversion and direct DRM/KMS output. The independent `dock/` build keeps the SysDVR runtime frozen at 1.3.1.
 
@@ -15,6 +15,6 @@ Audio is48kHz stereoPCM. Explicit menu metadata permits a bounded larger reservo
 
 `frame-tap-probe --seconds 60 --record capture.sftr` records a bounded diagnostic stream; the destination must not exist. `frame-tap-decode capture.sftr` validates the recorded H.264 offline. Framing is little-endian, bounded to4MiB and preserved across arbitrary reads. Malformed packets terminate a session rather than searching compressed/PCM data for magic. Rapid host restarts can need systemd retries to regain framing.
 
-The project's 19 Switch patches add source metadata, player-selection menu audio, focus-aware HOME capture, USB-only profiles, continuous screen-off policy and HOME60 independent from gameFPS. Apply them to pinned upstreamv0.7.23; see [Switch build](switch/README.md), [profiles](switch/USB-ONLY-PROFILES.md), [metadata](SOURCE-METADATA.md).
+The current Switch source uses one integration patch on pinned upstream v0.7.26. It adds USB-only profiles, source metadata, system-menu audio, focus-aware transitions and dock backlight handling while retaining upstream audio and in-place capture fixes. See [Switch build](switch/README.md), [profiles](switch/USB-ONLY-PROFILES.md), [metadata](SOURCE-METADATA.md). Release 2.1.0 uses the tested v0.7.26 console binaries from the refreshed 2.0.0 package. Optional direct NV12 on H618 reduces dock processing; see [current validation](../docs/VALIDATION-2026-12-08.md) and [kernel installation](../docs/INSTALL-UPDATE-2.1.0.md).
 
 For user installation, hardware validation and limitations see the [main README](../README.md). Diagnostic history is not a latency guarantee. The Witcher 3 loading/menu/gameplay audio and Persona 5 Royal including the third semester were checked without observed problems. The project build was tested only on firmware 22.5.0. Menu/game handoffs can pause briefly; Ultrahand may require a second initial opening. See [known issues](../docs/KNOWN-ISSUES.md).

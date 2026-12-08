@@ -1,10 +1,26 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-08)
+
+### Video and deployment
+- Add opt-in H618 direct NV12 scanout with a pinned exp3 kernel and DE33 coefficient SRAM fix; retain GPU fallback and the unchanged SysDVR 1.3.1 backend. Dock processing is about 6.15 ms vs 13.40 ms in same-session GPU controls; this is not end-to-end latency.
+- Fix cropped NV12 GPU sampling at the bottom edge. Keep experimental parallel rendering optional; the measured release setup uses the synchronous presenter.
+- Add explicit kernel-bundle install/update, matching initramfs generation, preserved stock files/DTB/boot selection, confirmation and userspace rollback. This does not provide pre-userspace bootloader recovery or a generic Armbian migration.
+- Stage and transactionally deploy dock clients, validate binary archive paths and preserve renderer settings. Recover audio with a 5 ms in-place fade without inserting samples or enlarging the 50 ms ALSA buffer.
+- Add frame/input timing analysis, installer rollback tests and release validation records. Nine host/native CTest targets pass.
+
+### Validation and limits
+- Final 60-second 1080p30 run: processing mean 6.152 ms / p95 6.562 ms; arrival-to-vblank mean 16.229 ms / p95 17.707 ms; zero measured video/audio errors, six long presentation intervals. One later audio underrun remains a known issue, as does phase-dependent cadence.
+- Only Switch Lite/HOS22.5.0 is checked. Menu/game pauses, first Ultrahand opening after reboot and limited game720p60 coverage remain documented. Raspberry Pi Zero 2 W stays experimental in its separate branch.
+
+### Source maintenance
+- Move the current Switch build to pinned upstream v0.7.26 with one integration patch in `frame-tap/switch`; remove the old v0.7.23 patch series and duplicate migration directory. Update CI and source build instructions. Release 2.1.0 carries the tested v0.7.26 console payload from the refreshed 2.0.0 package.
 
 ### Fixes
-- Capture MyPage audio alongside the other system applet audio sources (patch 0020).
-- Backport upstream size-only restart optimization: skip the buffer-settle wait when picture size changes within the same buffer generation; retain it for rebuilt buffers (patch 0021, upstream 9cae486).
+- Restore current HOME focus on late USB/HDMI attach for the opt-in receiver; wake the console display while the receiver is absent and retain screen-off across active handoffs.
+- Retain direct game audio interception before a late receiver connection while streaming/audio are enabled. No additional audio buffer is introduced; console-side forwarding overhead remains unmeasured.
+- Capture MyPage audio alongside the other system applet audio sources (included in the consolidated Switch integration patch).
+- Backport upstream size-only restart optimization: skip the buffer-settle wait when picture size changes within the same buffer generation; retain it for rebuilt buffers (upstream 9cae486; retained on the new base).
 - Both changes were tested on Switch Lite, HOS 22.5.0, in the downstream USB build. This does not remove all menu/game transition pauses.
 
 
@@ -29,7 +45,7 @@
 - Physical SysDVR selection in the combined manager remains deferred; original runtime tests and build inputs are preserved. Rapid Frame Tap client restarts may require automatic synchronization retries. Witcher 3 loading narration, menu and gameplay audio were confirmed clean with AM DVR patches disabled; Persona 5 Royal including the third semester was also checked without observed problems.
 
 - Latest clean-module Witcher 3 720p30 minute: 19.07 ms average / 20.59 ms p95 packet-to-vblank, 9.8% of one core, at least 77.7 MiB free CMA; zero ALSA underruns, audio write errors or queue overflows. Different scenes/refresh phases prevent a controlled comparison with earlier runs.
-- This project build was tested only on Switch firmware 22.5.0. Menu/game handoffs can pause briefly; Ultrahand may need a second initial opening. All 19 runtime patches are included; temporary audio investigation instrumentation is excluded.
+- This project build was tested only on Switch firmware 22.5.0. Menu/game handoffs can pause briefly; After a Switch reboot, Ultrahand may need one open/close cycle before it appears normally on HDMI. All 19 runtime patches are included; temporary audio investigation instrumentation is excluded.
 
 
 ## 1.3.1 (2026-11-23)

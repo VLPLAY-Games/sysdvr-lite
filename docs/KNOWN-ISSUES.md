@@ -1,4 +1,4 @@
-# Known issues — 2.0.0
+# Known issues — 2.1.0
 
 ## Firmware coverage
 
@@ -19,17 +19,18 @@ Rapid dock-client restarts can require automatic retries to regain SFTR
 framing. Normal steady streaming is separate from this startup limitation.
 
 
-## Ultrahand may require a second opening
+## Ultrahand first opening after a Switch reboot
 
 - **Status:** open; deferred by the project owner on 2026-12-01.
 - **Affected path:** Frame Tap capture of Ultrahand/Tesla overlays.
-- **Symptom:** after launching a game, the first overlay opening may not appear
-  on HDMI. Closing and reopening it usually restores capture; later openings
-  work normally.
+- **Symptom (owner clarification, 2026-12-04):** this occurs only after a
+  Switch reboot. The first Ultrahand opening may not appear on HDMI. After
+  one open/close cycle, subsequent openings work normally for the rest of
+  that boot session; it is not reported on every game launch.
 - **Cause under investigation:** an overlay display session created before
   Frame Tap starts bypasses interception of its presentation events.
-- **Workaround:** close and reopen the overlay, or switch to another overlay
-  and back.
+- **Workaround:** after each Switch reboot, open and close Ultrahand once,
+  then open it again when needed.
 
 The experimental buffer-content detection was reverted: it could leave a frozen
 overlay after closing and produce corrupted pixels. It is not part of the
@@ -61,3 +62,17 @@ are retained.
   title, recording restriction, audio layout or longer session.
 - Keep AM DVR patches disabled; the loading crash described above is separate.
   Frame Tap captures audio itself, not from the SysDVR sysmodule.
+
+## Game audio after connecting to an already running game
+
+The owner confirmed restored audio with the v0.7.26 integration: retail audout interception remains available while Stream and Game audio are enabled before receiver connection. PCM reads remain capture-gated. This adds forwarding IPC without a viewer; Switch-side overhead is unmeasured and compatibility with all titles is not established.
+
+## NV12 presentation cadence and rare audio underruns
+
+Direct NV12 is opt-in and specific to the tested Orange Pi H618 kernel. The final 1080p30 minute measured 6.152 ms average dock processing, with six 66.67 ms display intervals and zero error counters. A separate 90-second run showed many 50/16.7 ms cadence pairs as arrival timing crosses 60 Hz refresh boundaries. Longer upstream delivery gaps also remain. No extra pacing wait or playback buffering is enabled.
+
+One ALSA EPIPE/underrun occurred after the final minute in normal service; earlier ten-minute testing also saw rare recoveries. Short clean tests do not establish that this is fixed. Buffer size remains 50 ms. [Full report](VALIDATION-2026-12-08.md).
+
+## Kernel installation and recovery scope
+
+The optional exp3 installer only accepts the tested Armbian Orange Pi Zero 2W / 6.18.57 baseline and preserved stock DTB/files. It passed reinstall, updater, boot/confirm and accelerated userspace timer rollback on an existing exp3 system. Fresh-OS stock-to-custom migration is untested. The rollback timer cannot rescue a kernel failing before systemd; physical microSD recovery is required. Ordinary updates do not install the kernel. Intermittent network/SSH loss was observed even while the game remained visible; its cause is not established.

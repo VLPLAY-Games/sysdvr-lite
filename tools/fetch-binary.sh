@@ -40,11 +40,30 @@ if [ -f "$tmp/archive.sha256" ]; then
 else
     echo "warning: this release has no checksum file, the archive is not verified" >&2
 fi
-tar -xzf "$tmp/archive.tar.gz" -C "$tmp"
-[ -f "$tmp/sysdvr-lite" ] && [ -f "$tmp/frame-tap-video" ] && [ -f "$tmp/dock-waiting" ] && [ -f "$tmp/runtime-packages.txt" ] || die "expected a complete 2.0.0 archive (SysDVR and both dock clients); use source installation until the 2.0.0 binary is published"
+# Accept only the four flat regular files emitted by pack-release.sh.
+command -v python3 >/dev/null || { apt-get update && apt-get install -y --no-install-recommends python3; }
+python3 - "$tmp/archive.tar.gz" "$tmp" <<'PYSAFE'
+import pathlib,sys,tarfile
+root=pathlib.Path(sys.argv[2]);expected={'sysdvr-lite','frame-tap-video','dock-waiting','runtime-packages.txt'}
+files={};total=0
+with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    for entry in archive:
+        name=entry.name.removeprefix('./')
+        if name not in expected or name in files or not entry.isfile():
+            raise SystemExit('Unexpected or unsafe client archive member: '+entry.name)
+        total+=entry.size
+        if total>200*1024*1024:raise SystemExit('Client archive too large')
+        files[name]=archive.extractfile(entry).read()
+if files.keys()!=expected:raise SystemExit('Incomplete client archive')
+for name,data in files.items():(root/name).write_bytes(data)
+PYSAFE
+[ -f "$tmp/sysdvr-lite" ] && [ -f "$tmp/frame-tap-video" ] && [ -f "$tmp/dock-waiting" ] && [ -f "$tmp/runtime-packages.txt" ] || die "expected a complete dock archive (SysDVR and both dock clients); use source installation if no complete binary is available"
 
 mapfile -t PACKAGES < <(grep -vE '^[[:space:]]*(#|$)' "$tmp/runtime-packages.txt")
 [ "${#PACKAGES[@]}" -gt 0 ] || die "the archive lists no packages"
+for package in "${PACKAGES[@]}"; do
+    [[ "$package" =~ ^[a-z0-9][a-z0-9+.-]*(:arm64)?$ ]] || die "invalid runtime package name: $package"
+done
 MISSING=()
 for package in "${PACKAGES[@]}"; do
     if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" != installed ]; then
@@ -57,10 +76,10 @@ if [ "${#MISSING[@]}" -gt 0 ]; then
 fi
 
 # Rename complete files atomically, including when a worker is still running.
-install -d /opt/sysdvr-dock-2.0.0/bin
+install -d /opt/sysdvr-dock-download
 for bin in frame-tap-video dock-waiting; do
-    install -m 755 "$tmp/$bin" "/opt/sysdvr-dock-2.0.0/bin/$bin.new"
-    mv -f "/opt/sysdvr-dock-2.0.0/bin/$bin.new" "/opt/sysdvr-dock-2.0.0/bin/$bin"
+    install -m 755 "$tmp/$bin" "/opt/sysdvr-dock-download/$bin.new"
+    mv -f "/opt/sysdvr-dock-download/$bin.new" "/opt/sysdvr-dock-download/$bin"
 done
 install -m 755 "$tmp/sysdvr-lite" "$PREFIX/bin/sysdvr-lite.new"
 mv -f "$PREFIX/bin/sysdvr-lite.new" "$PREFIX/bin/sysdvr-lite"

@@ -4,6 +4,7 @@
 #include "sft_proto.h"
 #include "decoder.h"
 #include "sink.h"
+#include "sink_parallel.h"
 #include "audio.h"
 #include "sft_pcm_pending.h"
 #include "sft_pcm_fade.h"
@@ -18,15 +19,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-static volatile sig_atomic_t interrupted;
-static void on_signal(int n) { (void)n; interrupted=1; }
+static volatile sig_atomic_t interrupted, interrupt_sender;
+static atomic_int serialize_renderer;
+_Static_assert(ATOMIC_INT_LOCK_FREE==2,"signal toggle needs lock-free atomic int");
+static void on_signal(int n, siginfo_t *info, void *ctx) { (void)ctx; if(n==SIGUSR1)atomic_fetch_xor_explicit(&serialize_renderer,1,memory_order_relaxed);else if(n==SIGUSR2)sink_drm_toggle_nv12();else { interrupted=n;interrupt_sender=info?info->si_pid:0; } }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
 #define QUEUE 2
-typedef struct { sft_header h; uint8_t *data; size_t cap; } item;
+typedef struct { sft_header h; uint8_t *data; size_t cap; uint64_t recv_ns; } item;
 typedef struct {
     pthread_mutex_t lock; pthread_cond_t changed;
     item q[QUEUE]; unsigned head,count;
-    int initialized; atomic_int stop,failed;
+    int initialized, parallel; atomic_int stop,failed;
     pthread_mutex_t audio_lock; pthread_cond_t audio_changed;
     sft_pcm_fifo audio_fifo; sft_pcm_pending pending;
     int audio_source;
@@ -39,7 +42,7 @@ typedef struct {
     double max_reader_wait_ms;
     int timing_enabled; unsigned timing_count;
     struct { double at; unsigned seq,bytes,pending; } timing[8192];
-    sft_header current; atomic_int need_key;
+    sft_header current; uint64_t current_recv_ns; atomic_int need_key;
     _Atomic double last_video_arrival;
     atomic_uint status_reason;
     atomic_int metadata_known, renew_metadata;
@@ -56,14 +59,16 @@ static void decoded(void *ctx,const frame *f) {
     pthread_mutex_unlock(&s->lock);
     if(newer_waiting){s->skipped_present++;return;}
     frame visible=*f;
+    visible.recv_ns=s->current_recv_ns;
     visible.visible_width=(int)s->current.width;visible.visible_height=(int)s->current.height;
+    if(s->parallel)sink_parallel_set_serialized(s->screen,atomic_load_explicit(&serialize_renderer,memory_order_relaxed));
     s->screen->show(s->screen,&visible);
     if(!s->screen->video_ready(s->screen)){atomic_store(&s->failed,1);atomic_store(&s->stop,1);return;}
     s->frames++;
 }
 static void *video_thread(void *ctx) {
     session *s=ctx;
-    s->screen=sink_drm_new(NULL,1920,1080,1);
+    s->screen=s->parallel?sink_parallel_drm_new(NULL,1920,1080,1):sink_drm_new(NULL,1920,1080,1);
     decoder_opts opts={.device="/dev/video0"};
     if(s->screen && s->screen->warmup)s->screen->warmup(s->screen);
     s->dec=decoder_v4l2_new(&opts);
@@ -73,6 +78,10 @@ static void *video_thread(void *ctx) {
     double startup=now();
     int ready=0,have_last=0,waiting=0; uint32_t last_sequence=0; unsigned w=0,h=0;
     double stats_start=0;unsigned stats_decoded=0,stats_shown=0;
+    const int latency_stats=getenv("SYSDVR_LATENCY")!=NULL;
+    uint64_t previous_arrival=0;
+    double arrival_max_ms=0,queue_max_ms=0;
+    unsigned arrival_intervals=0,arrival_gaps=0;
     while(!atomic_load(&s->stop)) {
         pthread_mutex_lock(&s->lock);
         while(!s->count && !atomic_load(&s->stop)) {
@@ -96,6 +105,7 @@ static void *video_thread(void *ctx) {
         pthread_mutex_unlock(&s->lock);
         if(waiting){s->screen->resume(s->screen);waiting=0;}
         int restart=(have_last && p->h.sequence!=last_sequence+1) || (w && (w!=p->h.width || h!=p->h.height));
+        if(restart){previous_arrival=0;arrival_max_ms=queue_max_ms=0;arrival_intervals=arrival_gaps=0;}
         if(restart)ready=0;
         if(!ready && !(p->h.flags&SFT_KEY))atomic_store(&s->need_key,1);
         if(!ready && (p->h.flags&SFT_KEY)) {
@@ -107,16 +117,34 @@ static void *video_thread(void *ctx) {
             else{s->dec->cb=decoded;s->dec->cb_ctx=s;ready=1;}
             fprintf(stderr,"video session: visible %ux%u, IDR %u\n",p->h.width,p->h.height,p->h.sequence);
         }
-        w=p->h.width;h=p->h.height;last_sequence=p->h.sequence;have_last=1;s->current=p->h;
+        w=p->h.width;h=p->h.height;last_sequence=p->h.sequence;have_last=1;s->current=p->h;s->current_recv_ns=p->recv_ns;
         double video_start=now();
+        if(latency_stats) {
+            /* Packet timestamps are taken by the USB reader. Compare them with
+             * display cadence to distinguish upstream gaps from dock backlog.
+             * This is not the Switch capture or encoder timestamp. */
+            if(previous_arrival && p->recv_ns>previous_arrival) {
+                double gap_ms=(p->recv_ns-previous_arrival)/1e6;
+                if(gap_ms>arrival_max_ms)arrival_max_ms=gap_ms;
+                arrival_intervals++;if(gap_ms>42)arrival_gaps++;
+            }
+            previous_arrival=p->recv_ns;
+            double queue_ms=video_start*1000-p->recv_ns/1e6;
+            if(queue_ms>queue_max_ms)queue_max_ms=queue_ms;
+        }
         if(ready && s->dec->decode(s->dec,p->data,p->h.length,p->h.sequence)) {
             atomic_store(&s->failed,1);atomic_store(&s->stop,1);
         }
         double video_end=now(),video_ms=(video_end-video_start)*1000;
         if(stats_start && video_end-stats_start>=10) {
-            fprintf(stderr,"video interval: %ux%u decoded=%u shown=%u seconds=%.3f fps=%.2f\n",w,h,
+            fprintf(stderr,"video interval: %ux%u decoded=%u submitted=%u seconds=%.3f fps=%.2f\n",w,h,
                     s->decoded-stats_decoded,s->frames-stats_shown,video_end-stats_start,
                     (s->decoded-stats_decoded)/(video_end-stats_start));
+            if(latency_stats) {
+                fprintf(stderr,"video input cadence: max_interval_ms=%.3f gaps_over_42ms=%u/%u queue_before_decode_max_ms=%.3f\n",
+                        arrival_max_ms,arrival_gaps,arrival_intervals,queue_max_ms);
+                arrival_max_ms=queue_max_ms=0;arrival_intervals=arrival_gaps=0;
+            }
             stats_start=video_end;stats_decoded=s->decoded;stats_shown=s->frames;
         }
         if(video_ms>s->max_video_ms)s->max_video_ms=video_ms;
@@ -235,6 +263,7 @@ static int packet(void *ctx,const sft_header *h,const uint8_t *data) {
     /* No SFTC is advertised yet; stock module performs dynamic crops itself. */
     if(h->flags&SFT_CROP) { fprintf(stderr,"unexpected viewer-side crop\n");return -1; }
     double queue_wait_start=now();
+    uint64_t recv_ns=(uint64_t)(queue_wait_start*1e9);
     pthread_mutex_lock(&s->lock);
     while(s->count==QUEUE && !atomic_load(&s->stop) && !interrupted) {
         struct timespec until;clock_gettime(CLOCK_REALTIME,&until);until.tv_sec++;
@@ -245,17 +274,27 @@ static int packet(void *ctx,const sft_header *h,const uint8_t *data) {
     if(queue_wait_ms>s->max_reader_wait_ms)s->max_reader_wait_ms=queue_wait_ms;
     item *p=&s->q[(s->head+s->count)%QUEUE];
     if(p->cap<h->length){uint8_t *next=realloc(p->data,h->length);if(!next){pthread_mutex_unlock(&s->lock);return -1;}p->data=next;p->cap=h->length;}
-    p->h=*h;memcpy(p->data,data,h->length);s->count++;pthread_cond_broadcast(&s->changed);pthread_mutex_unlock(&s->lock);return 0;
+    p->h=*h;p->recv_ns=recv_ns;memcpy(p->data,data,h->length);s->count++;pthread_cond_broadcast(&s->changed);pthread_mutex_unlock(&s->lock);return 0;
 }
 int main(int argc,char **argv) {
     double seconds=30;
     int continuous=argc==2 && !strcmp(argv[1],"--continuous");
     if(argc==2 && !continuous){char *end;seconds=strtod(argv[1],&end);if(*end||!(seconds>0 && seconds<=3600))return 2;}
     else if(argc!=1 && !continuous){fprintf(stderr,"usage: %s [seconds | --continuous]\n",argv[0]);return 2;}
-    signal(SIGINT,on_signal);signal(SIGTERM,on_signal);
+    struct sigaction action={.sa_sigaction=on_signal,.sa_flags=SA_RESTART|SA_SIGINFO};
+    sigemptyset(&action.sa_mask);
+    if(sigaction(SIGINT,&action,NULL) || sigaction(SIGTERM,&action,NULL) || sigaction(SIGUSR1,&action,NULL) || sigaction(SIGUSR2,&action,NULL)) {
+        perror("sigaction");return 1;
+    }
+    const char *serial_mode=getenv("SFT_RENDER_SERIAL");
+    serialize_renderer=serial_mode && !strcmp(serial_mode,"1");
+    fprintf(stderr,"diagnostic run: argc=%d seconds=%.1f continuous=%d\n",argc,seconds,continuous);
     status_led_start();hdmi_audio_enable(1);
     session s={.lock=PTHREAD_MUTEX_INITIALIZER,.changed=PTHREAD_COND_INITIALIZER,
                .audio_lock=PTHREAD_MUTEX_INITIALIZER,.audio_changed=PTHREAD_COND_INITIALIZER,.status_reason=10};
+    const char *parallel_mode=getenv("SFT_PARALLEL");
+    s.parallel=parallel_mode && !strcmp(parallel_mode,"1");
+    fprintf(stderr,"video pipeline: %s\n",s.parallel?"parallel (latest decoded frame)":"synchronous");
     const char *timing_path=getenv("SFT_AUDIO_TIMING");
     s.timing_enabled=timing_path!=NULL;
     pthread_t worker,audio_worker; int audio_started=0;
@@ -295,6 +334,7 @@ done:
     atomic_store(&s.stop,1);pthread_mutex_lock(&s.lock);pthread_cond_broadcast(&s.changed);pthread_mutex_unlock(&s.lock);pthread_mutex_lock(&s.audio_lock);pthread_cond_broadcast(&s.audio_changed);pthread_mutex_unlock(&s.audio_lock);
     pthread_join(worker,NULL);
     if(audio_started)pthread_join(audio_worker,NULL);
+    fprintf(stderr,"diagnostic exit: signal=%d sender=%d rc=%d\n",(int)interrupted,(int)interrupt_sender,rc);
     fprintf(stderr,"shown=%u received_audio=%u failed=%d\n",s.frames,s.audio,atomic_load(&s.failed));
     fprintf(stderr,"audio_queue_overflows=%u max_audio_write_ms=%.3f max_decode_show_ms=%.3f\n",s.audio_overflows,s.max_audio_write_ms,s.max_video_ms);
     fprintf(stderr,"decoded=%u skipped_obsolete_present=%u max_reader_queue_wait_ms=%.3f\n",s.decoded,s.skipped_present,s.max_reader_wait_ms);

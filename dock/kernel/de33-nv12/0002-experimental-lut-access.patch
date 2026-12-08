@@ -1,0 +1,92 @@
+--- a/drivers/clk/sunxi-ng/ccu-sun8i-de2.c
++++ b/drivers/clk/sunxi-ng/ccu-sun8i-de2.c
+@@ -262,6 +262,7 @@
+ #define SUN50I_DE33_CHN2CORE_REG 0x24
+ #define SUN50I_DE33_PORT02CHN_REG 0x28
+ #define SUN50I_DE33_PORT12CHN_REG 0x2c
++#define SUN50I_DE33_DEBUG_CTL_REG 0xe0
+ 
+ static bool sun8i_de2_ccu_regmap_accessible_reg(struct device *dev,
+ 						unsigned int reg)
+@@ -270,6 +271,7 @@
+ 	case SUN50I_DE33_CHN2CORE_REG:
+ 	case SUN50I_DE33_PORT02CHN_REG:
+ 	case SUN50I_DE33_PORT12CHN_REG:
++	case SUN50I_DE33_DEBUG_CTL_REG:
+ 		return true;
+ 	default:
+ 		return false;
+--- a/drivers/gpu/drm/sun4i/sun50i_planes.c
++++ b/drivers/gpu/drm/sun4i/sun50i_planes.c
+@@ -80,6 +80,9 @@
+ 				"Couldn't initialize DRM plane\n");
+ 			return ERR_CAST(layer);
+ 		}
++
++		if (quirks->cfg.de33_nv12 && phy_ch == 0)
++			layer->lut_top = planes->mapping;
+ 
+ 		drm_planes[i] = &layer->plane;
+ 	}
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.h
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.h
+@@ -269,6 +269,7 @@
+ 	int				channel;
+ 	int				overlay;
+ 	struct regmap			*regs;
++	struct regmap			*lut_top; /* experimental DE33 LUT access */
+ 	const struct sun8i_layer_cfg	*cfg;
+ };
+ 
+--- a/drivers/gpu/drm/sun4i/sun8i_vi_scaler.c
++++ b/drivers/gpu/drm/sun4i/sun8i_vi_scaler.c
+@@ -9,7 +9,12 @@
+  * warranty of any kind, whether express or implied.
+  */
+ 
++#include <linux/mutex.h>
+ #include "sun8i_vi_scaler.h"
++
++#define DE33_DEBUG_CTL 0xe0
++#define DE33_LUT_AHB BIT(0)
++static DEFINE_MUTEX(de33_lut_lock);
+ 
+ static const u32 lan3coefftab32_left[480] = {
+ 	0x40000000, 0x40fe0000, 0x3ffd0100, 0x3efc0100,
+@@ -1010,6 +1015,34 @@
+ 		     SUN8I_SCALER_VSU_CHPHASE(base), chphase);
+ 	regmap_write(layer->regs,
+ 		     SUN8I_SCALER_VSU_CVPHASE(base), cvphase);
+-	sun8i_vi_scaler_set_coeff(layer->regs, base,
+-				  hscale, vscale, format);
++	/* Adapted from gilankpam/sbc-groundstations, DE33 VSU LUT access fix.
++	 * CPU writes to coefficient SRAM require the top AHB access window.
++	 * Preserve its prior state; only the opt-in VI0 receives lut_top.
++	 */
++	if (layer->lut_top) {
++		unsigned int saved;
++		int ret;
++
++		mutex_lock(&de33_lut_lock);
++		ret = regmap_read(layer->lut_top, DE33_DEBUG_CTL, &saved);
++		if (!ret)
++			ret = regmap_update_bits(layer->lut_top, DE33_DEBUG_CTL,
++					 DE33_LUT_AHB, DE33_LUT_AHB);
++		if (ret) {
++			pr_err("DE33 NV12: cannot open coefficient SRAM: %d\n", ret);
++		} else {
++			sun8i_vi_scaler_set_coeff(layer->regs, base,
++						  hscale, vscale, format);
++			ret = regmap_update_bits(layer->lut_top, DE33_DEBUG_CTL,
++						 DE33_LUT_AHB, saved & DE33_LUT_AHB);
++			if (ret)
++				pr_err("DE33 NV12: cannot restore LUT access: %d\n", ret);
++			else
++				pr_info_once("DE33 NV12: coefficient SRAM access window applied\n");
++		}
++		mutex_unlock(&de33_lut_lock);
++	} else {
++		sun8i_vi_scaler_set_coeff(layer->regs, base,
++					  hscale, vscale, format);
++	}
+ }

@@ -1,0 +1,163 @@
+Subject: [EXPERIMENTAL] drm/sun4i: opt-in NV12 on DE33 physical VI channel 0
+
+Base: Linux 6.18.57 plus the complete Armbian sunxi-6.18 series at
+fac57a02f1c6ff2221a3f3099a1094dcdf41be26.
+Scaler enablement adapted from Jernej Skrabec and Ryan Walklin's
+archived DE33 work. Existing corrected chroma coefficient indexing retained.
+Not hardware validated.
+
+--- a/drivers/gpu/drm/sun4i/sun50i_planes.c
++++ b/drivers/gpu/drm/sun4i/sun50i_planes.c
+@@ -12,6 +12,11 @@
+ #include "sun50i_planes.h"
+ #include "sun8i_ui_layer.h"
+ #include "sun8i_vi_layer.h"
++
++static bool experimental_nv12;
++module_param(experimental_nv12, bool, 0400);
++MODULE_PARM_DESC(experimental_nv12,
++		 "Enable experimental DE33 NV12 on physical VI channel 0");
+ 
+ static bool sun50i_planes_node_is_planes(struct device_node *node)
+ {
+@@ -127,6 +132,7 @@
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct sun50i_planes *planes;
++	struct sun50i_planes_quirks *experimental;
+ 	void __iomem *regs;
+ 
+ 	planes = devm_kzalloc(dev, sizeof(*planes), GFP_KERNEL);
+@@ -136,6 +142,17 @@
+ 	planes->quirks = of_device_get_match_data(&pdev->dev);
+ 	if (!planes->quirks)
+ 		return dev_err_probe(dev, -EINVAL, "Unable to get quirks\n");
++
++	if (experimental_nv12) {
++		experimental = devm_kmemdup(dev, planes->quirks,
++					    sizeof(*experimental), GFP_KERNEL);
++		if (!experimental)
++			return -ENOMEM;
++		experimental->cfg.scaler_mask = BIT(0);
++		experimental->cfg.de33_nv12 = 1;
++		planes->quirks = experimental;
++		dev_warn(dev, "Experimental NV12 enabled on physical VI channel 0\n");
++	}
+ 
+ 	planes->mapping = syscon_regmap_lookup_by_phandle(dev->of_node,
+ 							  "allwinner,plane-mapping");
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.h
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.h
+@@ -202,6 +202,7 @@
+  * @ccsc: select set of CCSC base addresses from the enumeration above.
+  * @de_type: sun8i_mixer_type enum representing the display engine generation.
+  * @scaline_yuv: size of a scanline for VI scaler for YUV formats.
++ * @de33_nv12: opt-in experimental NV12 on physical VI channel zero
+  * @de2_fcc_alpha: use FCC for missing DE2 VI alpha capability
+  *	Most DE2 cores has FCC. If number of VI planes is one, enable this.
+  */
+@@ -212,6 +213,7 @@
+ 	unsigned int	de_type;
+ 	unsigned int	scanline_yuv;
+ 	unsigned int	de2_fcc_alpha : 1;
++	unsigned int	de33_nv12 : 1;
+ };
+ 
+ /**
+--- a/drivers/gpu/drm/sun4i/sun8i_vi_layer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_vi_layer.c
+@@ -22,6 +22,9 @@
+ static void sun8i_vi_layer_disable(struct sun8i_layer *layer)
+ {
+ 	u32 ch_base = sun8i_channel_base(layer);
++
++	if (layer->cfg->de33_nv12 && layer->channel == 0)
++		sun8i_vi_scaler_enable(layer, false);
+ 
+ 	regmap_write(layer->regs,
+ 		     SUN8I_MIXER_CHAN_VI_LAYER_ATTR(ch_base, layer->overlay), 0);
+@@ -274,10 +277,33 @@
+ 		return ret;
+ 	}
+ 
++	/* Initial experiment: even, integral NV12 crops and upscaling only.
++	 * Reject untested geometry in atomic_check, before programming MMIO.
++	 */
++	if (layer->cfg->de33_nv12 && fmt->format == DRM_FORMAT_NV12) {
++		u32 sw = new_plane_state->src_w >> 16;
++		u32 sh = new_plane_state->src_h >> 16;
++		u32 dw = new_plane_state->crtc_w;
++		u32 dh = new_plane_state->crtc_h;
++
++		if (layer->channel != 0 ||
++		    ((new_plane_state->src_x | new_plane_state->src_y |
++		      new_plane_state->src_w | new_plane_state->src_h) & 0xffff) ||
++		    (((new_plane_state->src_x >> 16) |
++		      (new_plane_state->src_y >> 16) | sw | sh | dw | dh) & 1) ||
++		    !sw || !sh || sw > 1920 || sh > 1080 ||
++		    dw < sw || dh < sh || dw > 1920 || dh > 1080 ||
++		    new_plane_state->crtc_x < 0 || new_plane_state->crtc_y < 0 ||
++		    (u64)new_plane_state->crtc_x + dw > crtc_state->mode.hdisplay ||
++		    (u64)new_plane_state->crtc_y + dh > crtc_state->mode.vdisplay)
++			return -EINVAL;
++	}
++
+ 	min_scale = DRM_PLANE_NO_SCALING;
+ 	max_scale = DRM_PLANE_NO_SCALING;
+ 
+-	if (layer->cfg->scaler_mask & BIT(layer->channel)) {
++	if ((layer->cfg->scaler_mask & BIT(layer->channel)) &&
++	    (!layer->cfg->de33_nv12 || fmt->format == DRM_FORMAT_NV12)) {
+ 		min_scale = SUN8I_VI_SCALER_SCALE_MIN;
+ 		max_scale = SUN8I_VI_SCALER_SCALE_MAX;
+ 	}
+@@ -466,6 +492,17 @@
+ 	if (layer->cfg->de_type == SUN8I_MIXER_DE33) {
+ 		formats = sun8i_vi_layer_de33_formats;
+ 		format_count = ARRAY_SIZE(sun8i_vi_layer_de33_formats);
++		if (cfg->de33_nv12 && phy_index == 0) {
++			u32 *nv12_formats;
++
++			nv12_formats = devm_kcalloc(drm->dev, format_count + 1,
++						    sizeof(*nv12_formats), GFP_KERNEL);
++			if (!nv12_formats)
++				return ERR_PTR(-ENOMEM);
++			memcpy(nv12_formats, formats, format_count * sizeof(*formats));
++			nv12_formats[format_count++] = DRM_FORMAT_NV12;
++			formats = nv12_formats;
++		}
+ 	} else if (layer->cfg->de_type == SUN8I_MIXER_DE3) {
+ 		formats = sun8i_vi_layer_de3_formats;
+ 		format_count = ARRAY_SIZE(sun8i_vi_layer_de3_formats);
+--- a/drivers/gpu/drm/sun4i/sun8i_vi_scaler.c
++++ b/drivers/gpu/drm/sun4i/sun8i_vi_scaler.c
+@@ -922,11 +922,13 @@
+ 
+ 	base = sun8i_vi_scaler_base(layer);
+ 
+-	if (enable)
+-		val = SUN8I_SCALER_VSU_CTRL_EN |
+-		      SUN8I_SCALER_VSU_CTRL_COEFF_RDY;
+-	else
++	if (enable) {
++		val = SUN8I_SCALER_VSU_CTRL_EN;
++		if (layer->cfg->de_type != SUN8I_MIXER_DE33)
++			val |= SUN8I_SCALER_VSU_CTRL_COEFF_RDY;
++	} else {
+ 		val = 0;
++	}
+ 
+ 	regmap_write(layer->regs,
+ 		     SUN8I_SCALER_VSU_CTRL(base), val);
+@@ -965,6 +967,11 @@
+ 		cvphase = vphase;
+ 	}
+ 
++	/* DE33 coefficient RAM is programmed while the scaler is enabled. */
++	if (layer->cfg->de_type == SUN8I_MIXER_DE33)
++		regmap_write(layer->regs, SUN8I_SCALER_VSU_CTRL(base),
++			     SUN8I_SCALER_VSU_CTRL_EN);
++
+ 	if (layer->cfg->de_type >= SUN8I_MIXER_DE3) {
+ 		u32 val;
+ 

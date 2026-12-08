@@ -1,5 +1,6 @@
 /* Frame Tap adaptation of sysdvr-lite v1.3.1. Legacy unchanged. */
 #include "audio.h"
+#include "sft_pcm_fade.h"
 #include "hdmi_audio.h"
 #include <alsa/asoundlib.h>
 #include <errno.h>
@@ -17,6 +18,7 @@ typedef struct {
     uint64_t retry_ns;          /* do not try to open the device again before this time */
     int complained;
     unsigned underruns, errors;
+    unsigned recovery_fade;
 } aud;
 
 static uint64_t now_ns(void)
@@ -71,6 +73,7 @@ void *audio_open(const char *device)
     if (!a) return NULL;
     snd_lib_error_set_handler(quiet);
     snprintf(a->dev, sizeof a->dev, "%s", device ? device : "default");
+    a->recovery_fade=SFT_FADE_FRAMES;
     ensure_open(a);
     return a;
 }
@@ -81,9 +84,19 @@ int audio_submit(void *h, const uint8_t *pcm, size_t bytes, audio_accepted_cb cb
     if (ensure_open(a)) return -1;
     snd_pcm_uframes_t left = bytes / 4;
     int stalls = 0, recovers = 0;
+    uint8_t faded[SFT_FADE_FRAMES*4];
     while (left > 0) {
         if(cb && cb(ctx,0))return -2; /* timeline cancelled, not a device error */
-        snd_pcm_sframes_t r = snd_pcm_writei(a->pcm, pcm, left);
+        const uint8_t *samples=pcm;
+        snd_pcm_uframes_t offered=left;
+        if(a->recovery_fade<SFT_FADE_FRAMES) {
+            if(offered>SFT_FADE_FRAMES)offered=SFT_FADE_FRAMES;
+            memcpy(faded,pcm,(size_t)offered*4);
+            unsigned trial=a->recovery_fade;
+            sft_pcm_fade_in(faded,(size_t)offered*4,&trial);
+            samples=faded;
+        }
+        snd_pcm_sframes_t r = snd_pcm_writei(a->pcm, samples, offered);
         if (r == -EAGAIN) {                                     /* buffer is full: wait until the card drains it */
             if (snd_pcm_wait(a->pcm, 100) <= 0 && ++stalls >= 5) goto broken;
             continue;
@@ -92,8 +105,15 @@ int audio_submit(void *h, const uint8_t *pcm, size_t bytes, audio_accepted_cb cb
         if (r == -EPIPE) a->underruns++;
         if (r < 0) {
             a->errors++;                                            /* underrun, suspend... or the device is gone */
+            fprintf(stderr,"audio: ALSA write error=%ld (%s) monotonic_s=%.6f remaining_frames=%lu\n",
+                    (long)r,snd_strerror((int)r),now_ns()/1e9,(unsigned long)left);
+            a->recovery_fade=0; /* Smooth restart without inserting/delaying samples. */
             if (++recovers > 8 || snd_pcm_recover(a->pcm, (int)r, 1) < 0) goto broken;
             continue;
+        }
+        if(a->recovery_fade<SFT_FADE_FRAMES) {
+            a->recovery_fade+=(unsigned)r;
+            if(a->recovery_fade>SFT_FADE_FRAMES)a->recovery_fade=SFT_FADE_FRAMES;
         }
         if (cb && cb(ctx,(size_t)r*4))return -2;
         pcm += (size_t)r * 4; left -= (snd_pcm_uframes_t)r; stalls = 0;
@@ -110,6 +130,7 @@ int audio_restart(void *h)
     aud *a=h;
     if(ensure_open(a))return -1;
     if(snd_pcm_drop(a->pcm)<0 || snd_pcm_prepare(a->pcm)<0)return -1;
+    a->recovery_fade=SFT_FADE_FRAMES;
     return 0;
 }
 

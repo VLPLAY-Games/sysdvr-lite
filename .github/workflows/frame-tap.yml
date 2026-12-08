@@ -1,4 +1,4 @@
-name: USB dock 2.0.0
+name: USB dock 2.1.0
 on:
   push:
     paths: ['dock/**', 'frame-tap/**', 'install.sh', 'update.sh', 'tools/**', 'packages.txt', '.github/workflows/frame-tap.yml']
@@ -28,30 +28,20 @@ jobs:
           cmake -S dock -B build/frame-tap -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer'
           cmake --build build/frame-tap -j2
           ctest --test-dir build/frame-tap --output-on-failure
-      - name: Check reproducible Switch metadata patch
+      - name: Check reproducible Switch 0.7.26 integration patch
         run: |
-          git clone --depth 1 --branch v0.7.23 --filter=blob:none --sparse https://github.com/TomasUribe/switch-frame-tap.git /tmp/upstream-sft
+          git clone --depth 1 --branch v0.7.26 --filter=blob:none --sparse https://github.com/TomasUribe/switch-frame-tap.git /tmp/upstream-sft
           git -C /tmp/upstream-sft sparse-checkout set tier4/applet-mitm manager overlay common
-          test "$(git -C /tmp/upstream-sft rev-parse HEAD)" = a024ac0eca1e22044744ed85fb7c2eb9ad5d34b4
-          for patch in "$GITHUB_WORKSPACE"/frame-tap/switch/*.patch; do
-            git -C /tmp/upstream-sft apply --check "$patch"
-            git -C /tmp/upstream-sft apply "$patch"
-          done
-          for test in audio_mix center_audio audio_descriptor; do
-            c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source "frame-tap/switch/tests/${test}_test.cpp" -o "/tmp/sft-${test}-test"
+          test "$(git -C /tmp/upstream-sft rev-parse HEAD)" = 68767a9d84b3bba373643bca807a6cdac2defa20
+          test "$(find frame-tap/switch -maxdepth 1 -name '*.patch' | wc -l)" -eq 1
+          PATCH="$GITHUB_WORKSPACE/frame-tap/switch/0001-usb-dock-integration.patch"
+          git -C /tmp/upstream-sft apply --check "$PATCH"
+          git -C /tmp/upstream-sft apply "$PATCH"
+          for test in audio_mix volume source_message profile; do
+            c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source -I /tmp/upstream-sft/common "frame-tap/switch/tests/${test}_test.cpp" -o "/tmp/sft-${test}-test"
             "/tmp/sft-${test}-test"
           done
-          c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/audout_test.cpp -o /tmp/sft-audout-test
-          /tmp/sft-audout-test
-          c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/volume_test.cpp -o /tmp/sft-volume-test
-          /tmp/sft-volume-test
-          c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/slot_candidates_test.cpp -o /tmp/sft-slot-test
-          /tmp/sft-slot-test
-          c++ -std=c++17 -I /tmp/upstream-sft/tier4/applet-mitm/source frame-tap/switch/tests/source_message_test.cpp -o /tmp/sft-source-test
-          /tmp/sft-source-test
-          c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source -I /tmp/upstream-sft/common frame-tap/switch/tests/profile_test.cpp -o /tmp/sft-profile-test
-          /tmp/sft-profile-test
-          c++ -std=c++17 -I /tmp/upstream-sft/tier4/applet-mitm/source /tmp/upstream-sft/tier4/applet-mitm/test/armfile_test.cpp -o /tmp/sft-armfile-test
-          /tmp/sft-armfile-test
-          c++ -std=c++17 -I /tmp/upstream-sft/tier4/applet-mitm/source /tmp/upstream-sft/tier4/applet-mitm/test/gop_test.cpp -o /tmp/sft-gop-test
-          /tmp/sft-gop-test
+          for test in armfile gop audio_downmix audout_buffer audout_frames slot_candidates stream_volume idlework; do
+            c++ -std=c++17 -Wall -Wextra -Werror -I /tmp/upstream-sft/tier4/applet-mitm/source "/tmp/upstream-sft/tier4/applet-mitm/test/${test}_test.cpp" -o "/tmp/sft-${test}-test"
+            "/tmp/sft-${test}-test"
+          done
