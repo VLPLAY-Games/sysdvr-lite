@@ -1,6 +1,6 @@
-# 2.1.0 installer/updater preparation
+# 2.1.0 installation and updating
 
-These changes are on the experimental branch; no 2.1.0 release tag is implied.
+Version 2.1.0 retains the tested GPU default and adds explicit opt-in kernel/NV12 installation.
 The existing `/opt/sysdvr-dock-2.0.0` directory is retained as a compatible service
 path. Its name does not select the renderer or kernel.
 
@@ -13,7 +13,7 @@ sudo ./update.sh --direct-nv12
 
 Explicitly request NV12 on a supported kernel. Stock/unsupported capabilities
 retain GPU rendering. These flags **do not install or enable a custom kernel**.
-The exp3 kernel still needs separate installation/rollback acceptance.
+The exp3 install/boot/confirm and userspace rollback checks are recorded below.
 
 ```sh
 sudo ./update.sh --gpu
@@ -79,3 +79,61 @@ The updated clients remain installed on the dock. No extra playback buffering,
 clock changes, kernel replacement, release publication or forced hardware reset
 was performed by these updater/install tests. Detailed logs are retained locally
 under `project-notes/release-2.1.0/`.
+
+## Explicit kernel installation (2026-12-08 candidate)
+
+The experimental branch now has an opt-in installer for the pinned exp3 bundle:
+
+```sh
+sudo ./update.sh --no-pull --build --kernel-bundle /absolute/path/kernel-exp3-staging.tar.gz --direct-nv12
+# Or, after normal client installation:
+sudo python3 dock/kernel/de33-nv12/install-kernel.py install /absolute/path/kernel-exp3-staging.tar.gz
+sudo reboot
+# After checking SSH, picture and HDMI audio, within five minutes of boot:
+sudo python3 /var/lib/sysdvr-kernel/install-kernel.py confirm
+# To restore the saved boot selection instead:
+sudo python3 /var/lib/sysdvr-kernel/install-kernel.py rollback --reboot
+```
+
+`install.sh` accepts the same `--kernel-bundle PATH` option. Ordinary updates
+still do not change the kernel. The archive must be supplied explicitly; this
+candidate does not download an unpublished release asset. The mode preference
+and kernel selection are separate: use `--direct-nv12` to request the renderer.
+
+Installation accepts only ARM64 Armbian Orange Pi Zero 2W with the preserved
+6.18.57-current-sunxi64 stock files and usrmerge layout. It verifies the complete
+pinned archive before writing, refuses conflicting installed modules/Image,
+stages only its versioned modules under `/usr/lib/modules`, runs depmod and
+builds a matching initramfs/uInitrd. It preserves the installed DTB and firmware;
+this is intentionally not an installer for arbitrary Armbian releases.
+
+The actual previous boot links and environment are saved under
+`/var/lib/sysdvr-kernel`; unrelated boot arguments stay intact. It does not reboot
+by itself. An unconfirmed trial enables a five-minute **next-boot userspace**
+rollback timer. Confirmation requires a new boot into the expected kernel.
+The timer restores the saved selection and reboots if it runs. It cannot rescue
+a kernel that never reaches systemd; physical microSD recovery is still needed.
+Versioned files remain after rollback for investigation. Do not use another
+kernel/package updater during a pending trial.
+
+Host tests cover restoring links/environment, refusing rollback with a missing
+saved boot target before changing the environment, preserving the prior
+initramfs on reinstall, and refusing conflicting versioned boot files. New
+initramfs/uInitrd pairs have content-versioned names, so a saved link continues
+to refer to the previous bytes.
+
+On the existing test board, installation and initramfs generation completed,
+confirmation before reboot was refused, the generated kernel booted and
+streamed 1080p30, and confirmation succeeded. A real systemd timer test used a
+15-second runtime-only override: it restored exactly the recorded links and
+removed the pending marker, then rebooted (boot ID changed). This tests the
+userspace rollback path, not a pre-userspace failure or a stock-to-custom
+migration on a clean OS. The timer's normal next-boot timeout remains 300 seconds.
+The reboot request now uses `systemctl --no-block reboot` so the requesting
+process can finish instead of waiting through its own shutdown.
+
+The final full `update.sh --no-pull --build --kernel-bundle ... --direct-nv12`
+path also passed on that existing board, including nine native CTest targets.
+It booted the content-versioned uInitrd, resumed real 1920x1080 video and the NV12
+plane, retained `/lib -> usr/lib`, and was explicitly confirmed. This does not
+replace the remaining fresh-OS and stock-to-custom migration checks.

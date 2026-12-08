@@ -72,7 +72,7 @@ install -m 644 "$base"/systemd/*.service "$root/etc/systemd/system/"
 sh "$base/video-mode.sh" "$mode"
 if [ "$migrate" = 1 ]; then rm -f "$experiment"; fi
 # The historical installation directory is an ABI path, not the release number.
-printf '2.1.0-pre\n' > "$prefix/VERSION"
+printf '2.1.0\n' > "$prefix/VERSION"
 systemctl daemon-reload
 systemctl disable sysdvr-lite.service
 systemctl enable sysdvr-dock.service

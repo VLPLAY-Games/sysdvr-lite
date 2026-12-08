@@ -57,7 +57,7 @@ with tarfile.open(sys.argv[1], 'r:gz') as archive:
 if files.keys()!=expected:raise SystemExit('Incomplete client archive')
 for name,data in files.items():(root/name).write_bytes(data)
 PYSAFE
-[ -f "$tmp/sysdvr-lite" ] && [ -f "$tmp/frame-tap-video" ] && [ -f "$tmp/dock-waiting" ] && [ -f "$tmp/runtime-packages.txt" ] || die "expected a complete 2.0.0 archive (SysDVR and both dock clients); use source installation until the 2.0.0 binary is published"
+[ -f "$tmp/sysdvr-lite" ] && [ -f "$tmp/frame-tap-video" ] && [ -f "$tmp/dock-waiting" ] && [ -f "$tmp/runtime-packages.txt" ] || die "expected a complete dock archive (SysDVR and both dock clients); use source installation if no complete binary is available"
 
 mapfile -t PACKAGES < <(grep -vE '^[[:space:]]*(#|$)' "$tmp/runtime-packages.txt")
 [ "${#PACKAGES[@]}" -gt 0 ] || die "the archive lists no packages"

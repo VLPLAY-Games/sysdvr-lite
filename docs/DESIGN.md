@@ -81,3 +81,15 @@ This project build was tested only on firmware22.5.0. The Witcher3 and Persona5
 Royal including the third semester were checked without observed problems.
 Menu/game handoffs can pause; after a Switch reboot, Ultrahand may need one open/close cycle before capture works normally.
 See [known issues](KNOWN-ISSUES.md) and [measured validation](AUDIO-VALIDATION.md).
+
+
+## Version 2.1.0: optional H618 direct scanout
+
+Frame Tap can retain a decoded NV12 buffer until an atomic overlay commit
+retires it, avoiding GPU color conversion/copy on the supported exp3 kernel.
+Unsupported capabilities retain GPU output. The frozen SysDVR path is unchanged.
+Renderer preferences live in /etc/default/sysdvr-dock; the internal 2.0.0
+installation path stays stable while VERSION reports 2.1.0. Kernel installation
+is explicit and separate from ordinary client deployment, with userspace
+confirmation/rollback. See [current validation](VALIDATION-2026-12-08.md) and
+[installation](INSTALL-UPDATE-2.1.0.md) for timing and recovery boundaries.

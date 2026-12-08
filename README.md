@@ -1,8 +1,9 @@
-# sysdvr-lite 2.0.0
+# sysdvr-lite 2.1.0
 
-> **Experimental NV12 branch:** direct H618 scanout is working on the opt-in exp3 kernel. A ten-minute 1080p30 run averaged **6.14 ms** packet arrival → HDMI submission versus **13.40 ms** in GPU controls (~54% less processing). It also recorded uneven presentation and two audio underrun/write recoveries, so **2.1.0 is not release-ready yet**. Full Switch-to-panel latency is not measured. The normal updater does not install this kernel. See [results](docs/NV12-VALIDATION.md), [release gates](docs/RELEASE-2.1.0-READINESS.md) and [driver preparation](dock/kernel/de33-nv12/README.md).
 
-> Current Switch source: **v0.7.26 + one integration patch** in [frame-tap/switch](frame-tap/switch/README.md), with hardware validation in progress. The published 2.0.0 downloads below remain based on v0.7.23.
+> **2.1.0:** optional direct NV12 output on Orange Pi Zero 2W, with the validated H618 exp3 kernel. Processing averaged **6.15 ms** versus about **13.40 ms** with GPU conversion (~54% less). The default stock-kernel GPU path stays available. Uneven cadence and rare audio underruns remain known limitations; these are dock-side timings, not end-to-end latency. [Latest report](docs/VALIDATION-2026-12-08.md).
+
+> Switch package: **Frame Tap v0.7.26 + one USB-dock integration patch**. Its tested console binaries are unchanged from the 2026-12-04 package refresh. Only Switch Lite / HOS **22.5.0** has been checked.
 
 
 [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
@@ -15,12 +16,14 @@ Version 2.0.0 adds **Switch Frame Tap** alongside the existing SysDVR 1.3.1 vide
 |---|---|---|
 | Game video | 720p30 | 720p30 / 720p60 / 1080p30 |
 | HOME / system windows | Waiting screen | Native 720p, capture cap 60 FPS |
-| Switch software | SysDVR; optional project screen-watchdog patch | Frame Tap v0.7.23; project USB-only module/app/overlay for all features |
+| Switch software | SysDVR; optional project screen-watchdog patch | Frame Tap v0.7.26; project USB-only module/app/overlay for all features |
 | Network streaming | Not used | Removed from the project's Switch build |
 
 Frame Tap profiles are **capture limits**, not resolution or FPS overrides for a game. Native 1080p requires a game that renders 1080p, with Docked selected using ReverseNX-RT. The dock does not raise Switch clocks or change the game's rendering mode. HOME remains 720p. A game running at 30 FPS will not produce 60 unique game frames.
 
 Only one USB streaming module may own the Switch USB interface at boot: **enable either SysDVR or Frame Tap**, not both. The dock's automatic selection does not switch modules on the console.
+
+**Display fix in 2.1.0:** removed the thin green bottom line seen with cropped 1080p NV12 buffers. GPU texture sampling is clamped to the visible image instead of padded rows.
 
 ## Hardware and software
 
@@ -47,15 +50,15 @@ Install directly from `main`:
 curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/main/install.sh | sudo bash -s -- --language en
 ```
 
-`--yes` accepts noninteractive installation. `--no-cma` leaves boot memory settings untouched. `--video-mode 1920x1080` can configure a boot HDMI mode if needed. Existing SysDVR-specific CLI options retain their previous meaning; Frame Tap currently uses hardware Cedrus + GPU conversion and the HDMI ALSA device `plughw:CARD=HDMI,DEV=0`.
+`--yes` accepts noninteractive installation. `--no-cma` leaves boot memory settings untouched. `--video-mode 1920x1080` can configure a boot HDMI mode if needed. Existing SysDVR-specific CLI options retain their previous meaning; Frame Tap uses hardware Cedrus with GPU conversion or optional direct NV12 and the HDMI ALSA device `plughw:CARD=HDMI,DEV=0`.
 
-`--binary` uses the **complete 2.0.0 Debian 13 arm64 archive**, including both dock clients, attached to the release. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
+`--binary` uses the **complete 2.1.0 Debian 13 arm64 archive**, including both dock clients, attached to the release. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
 
 ## Install on the Switch
 
 For SysDVR, see the [console module instructions](switch-module/README.md).
 
-For Frame Tap, download **FrameTap-USB-Dock-2.0.0-Switch.zip** from [release 2.0.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.0.0). It includes the project's USB-only module/app/overlay and the Frame Tap v0.7.23 launcher/donor, built with all **19 project patches**. Its files are:
+For Frame Tap, download **FrameTap-USB-Dock-2.1.0-Switch.zip** from [release 2.1.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.1.0). It includes the project's USB-only module/app/overlay and the matching launcher/donor, built from **v0.7.26 + one consolidated integration patch**. Its files are:
 
 ```text
 atmosphere/contents/0100000000000C20/exefs.nsp
@@ -64,7 +67,7 @@ switch/switch-frame-tap/switch-frame-tap.nro
 switch/.overlays/switch-frame-tap.ovl
 ```
 
-Back up the existing module and config before replacing them, disable the competing USB module's `flags/boot2.flag`, and reboot Atmosphère. [Build and patch instructions](frame-tap/switch/README.md) and [profile/configuration details](frame-tap/switch/USB-ONLY-PROFILES.md) are included. Upstream stock v0.7.23 USB streaming is also supported; the project's profiles, improved HOME transitions and player-selection audio require the patched build.
+Back up the existing module and config before replacing them, disable the competing USB module's `flags/boot2.flag`, and reboot Atmosphère. [Build and patch instructions](frame-tap/switch/README.md) and [profile/configuration details](frame-tap/switch/USB-ONLY-PROFILES.md) are included. Upstream stock USB streaming is also supported; the project's profiles, improved HOME transitions and player-selection audio require the patched build.
 
 Select a game profile in the Frame Tap manager or the Tesla/Ultrahand overlay's **Stream profile** row. HOME uses a separate 60 FPS limit. “Screen off while streaming” keeps the console display off across HOME/game transitions and restores it after USB disconnect.
 
@@ -83,6 +86,35 @@ Updates preserve CMA and `/etc/default/sysdvr-lite`, including the selected lang
 
 The board updater does not replace Switch SD files. Update the console package separately and reboot when its module changes.
 
+## Optional direct NV12 / kernel update
+
+GPU conversion remains the default on a new installation. To enable the tested direct path, download `sysdvr-lite-opi-zero2w-nv12-kernel-6.18.57-exp3.tar.gz` and its `.sha256` from [2.1.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.1.0), verify with `sha256sum -c`, then:
+
+```sh
+sudo ./update.sh --no-pull --build --kernel-bundle /absolute/path/sysdvr-lite-opi-zero2w-nv12-kernel-6.18.57-exp3.tar.gz --direct-nv12
+sudo reboot
+# After checking SSH, picture and HDMI sound, within five minutes of boot:
+sudo python3 /var/lib/sysdvr-kernel/install-kernel.py confirm
+```
+
+Installation is restricted to the tested Armbian Orange Pi Zero 2W / 6.18.57 baseline. It retains stock files and DTB, creates a versioned initramfs, and saves the previous boot selection. Without confirmation, a userspace timer restores that selection and reboots. **A kernel failing before systemd still needs physical microSD recovery.** This is not a universal Armbian kernel upgrade. [Requirements, rollback and commands](docs/INSTALL-UPDATE-2.1.0.md).
+
+`sudo ./update.sh --gpu` returns to GPU rendering; `--direct-nv12` requests NV12 on an already supported kernel. Unsupported capabilities fall back to GPU. Ordinary updates preserve the saved renderer and do not install a kernel. The internal `/opt/sysdvr-dock-2.0.0` service path is retained for compatibility; its VERSION file now says 2.1.0.
+
+To upgrade from **2.0.0 or 1.3.1**, fetch the new scripts first, then run them (replace the checkout path if needed):
+
+```sh
+cd /opt/sysdvr-lite
+sudo -u "$(stat -c %U .)" git pull --ff-only origin main
+sudo ./update.sh --no-pull
+```
+
+Fetching first avoids continuing inside the old updater after its pull. Settings, language and CMA are preserved. Updating the Switch is separate; an already refreshed v0.7.26 console package needs no binary update for 2.1.0. Disable readonly-root and reboot before updating if applicable.
+
+## Platforms
+
+**Orange Pi Zero 2W is the primary platform.** Raspberry Pi Zero 2 W support remains [experimental in a separate branch](https://github.com/VLPLAY-Games/sysdvr-lite/tree/feature/rpi-zero-2w), with different decoder/output performance. Its support and these experimental board ports are not a guarantee for arbitrary ARM boards; the H618 kernel must never be installed on a Raspberry Pi.
+
 ## Operation and troubleshooting
 
 - Connect the console over USB; image and audio return automatically. USB / HDMI disconnection shows a static waiting screen. Workers recover through systemd/watchdogs.
@@ -93,7 +125,7 @@ The board updater does not replace Switch SD files. Update the console package s
 ```sh
 systemctl status sysdvr-dock sysdvr-dock-frametap sysdvr-dock-waiting sysdvr-lite
 journalctl -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-dock-waiting -u sysdvr-lite -f
-cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.0.0
+cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.1.0
 grep Cma /proc/meminfo
 ```
 
@@ -109,6 +141,9 @@ sudo systemctl enable --now sysdvr-lite.service
 The Switch must also have SysDVR enabled for this rollback to stream. Existing readonly-root deployments must disable the overlay and reboot before updates; see [the helper](tools/readonly-root.sh).
 
 ## Validation and limits
+
+**2.1.0, 1080p30 final minute:** 6.152 ms average / 6.562 ms p95 processing; 16.229 ms average / 17.707 ms p95 arrival-to-vblank. Zero video/audio errors in the measured minute; six long display intervals, and one audio underrun later in normal service. No buffer increase. [Full report](docs/VALIDATION-2026-12-08.md). The following earlier measurements use a different pipeline/scene and are historical.
+
 
 The latest clean-module minute-long Witcher 3 test at **720p30** measured **19.07 ms average / 20.59 ms p95** from a complete video packet on the dock to KMS vblank, about **9.8% of one CPU core**, and at least **77.7 MiB free CMA**. It had no ALSA underruns, audio write errors, queue overflows, client restarts or audio reanchors within the measured minute. [Measurement details and scope](docs/AUDIO-VALIDATION.md).
 

@@ -1,9 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-08)
+
+### Video and deployment
+- Add opt-in H618 direct NV12 scanout with a pinned exp3 kernel and DE33 coefficient SRAM fix; retain GPU fallback and the unchanged SysDVR 1.3.1 backend. Dock processing is about 6.15 ms vs 13.40 ms in same-session GPU controls; this is not end-to-end latency.
+- Fix cropped NV12 GPU sampling at the bottom edge. Keep experimental parallel rendering optional; the measured release setup uses the synchronous presenter.
+- Add explicit kernel-bundle install/update, matching initramfs generation, preserved stock files/DTB/boot selection, confirmation and userspace rollback. This does not provide pre-userspace bootloader recovery or a generic Armbian migration.
+- Stage and transactionally deploy dock clients, validate binary archive paths and preserve renderer settings. Recover audio with a 5 ms in-place fade without inserting samples or enlarging the 50 ms ALSA buffer.
+- Add frame/input timing analysis, installer rollback tests and release validation records. Nine host/native CTest targets pass.
+
+### Validation and limits
+- Final 60-second 1080p30 run: processing mean 6.152 ms / p95 6.562 ms; arrival-to-vblank mean 16.229 ms / p95 17.707 ms; zero measured video/audio errors, six long presentation intervals. One later audio underrun remains a known issue, as does phase-dependent cadence.
+- Only Switch Lite/HOS22.5.0 is checked. Menu/game pauses, first Ultrahand opening after reboot and limited game720p60 coverage remain documented. Raspberry Pi Zero 2 W stays experimental in its separate branch.
 
 ### Source maintenance
-- Move the current Switch build to pinned upstream v0.7.26 with one integration patch in `frame-tap/switch`; remove the old v0.7.23 patch series and duplicate migration directory. Update CI and source build instructions. Published 2.0.0 assets are unchanged; 0.7.26 hardware validation is still in progress.
+- Move the current Switch build to pinned upstream v0.7.26 with one integration patch in `frame-tap/switch`; remove the old v0.7.23 patch series and duplicate migration directory. Update CI and source build instructions. Release 2.1.0 carries the tested v0.7.26 console payload from the refreshed 2.0.0 package.
 
 ### Fixes
 - Restore current HOME focus on late USB/HDMI attach for the opt-in receiver; wake the console display while the receiver is absent and retain screen-off across active handoffs.

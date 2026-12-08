@@ -3,7 +3,7 @@
 Status, 2026-12-07: **exp3 passes native/scaled synthetic patterns and live
 1080p30; direct NV12 remains experimental**. The owner now keeps the custom
 kernel and direct client enabled on the test board. Stock kernel and production
-client are preserved. These patches are not part of the installer or updater.
+client are preserved. Release 2.1.0 provides these patches and an explicit opt-in kernel-bundle installer; ordinary client updates do not change the kernel.
 See [two-minute results and outstanding cadence issues](../../../docs/NV12-VALIDATION.md).
 
 ## Source baseline
@@ -229,3 +229,39 @@ publisher still comes from the release delivery channel, not a self-contained
 hash list. The bundle lacks an initramfs, DTB and firmware and is **not a complete
 installer**. Do not extract it at `/`. Activation/update/rollback still need their
 own board acceptance before a production 2.1.0 release.
+
+### Explicit installer candidate, 2026-12-08
+
+`install-kernel.py` adds board-restricted staging, initramfs generation, boot
+selection, explicit confirmation and saved-selection rollback. The client
+installer/updater expose it through `--kernel-bundle PATH`; no default update
+changes the kernel. See [commands and limits](../../../docs/INSTALL-UPDATE-2.1.0.md#explicit-kernel-installation-2026-12-08-candidate).
+This supersedes the earlier statement that no installer exists, but does not
+claim hardware installation or bootloader fallback acceptance.
+
+
+## 2.1.0 corresponding kernel source
+
+Release asset `sysdvr-lite-opi-nv12-kernel-source-2.1.0.tar.gz` carries the
+prepared Linux 6.18.57 tree used for exp3, including the full applied Armbian
+series, both NV12 patches, uwe5622 source and the actual `.config`. GPL notices
+and upstream COPYING/LICENSES are retained. The binary bundle includes config
+and System.map, and has a SHA-256 sidecar. The corresponding source is separate
+from the much smaller dock repository source archive.
+
+Build on an ARM64 toolchain host with GCC13, binutils2.42, make, bison, flex,
+bc, libssl/libelf development packages and Python3. After unpacking:
+
+```sh
+make ARCH=arm64 clean
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image modules
+```
+
+For native ARM64 builds omit CROSS_COMPILE. Original build metadata was
+KBUILD_BUILD_USER=vlplay, KBUILD_BUILD_HOST=nv12-experiment,
+KBUILD_BUILD_VERSION=3, timestamp `Mon Dec 7 20:31:44 MSK 2026`; compiler was
+Ubuntu GCC13.3.0-6ubuntu2~24.04.1. Compiler/environment differences can change
+Image identity; `kernel-bundle.py` deliberately accepts only the published,
+hardware-tested Image SHA. Do not strip/remove source license notices or mix
+modules from a separately rebuilt image carrying the same release suffix.

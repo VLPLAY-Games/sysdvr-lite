@@ -159,3 +159,17 @@ forced USB reset or board reboot. That later service reported1 additional
 underrun/write recovery and is **separate from the controlled four-phase totals**.
 The cause of console disappearance (sleep, cable, power or other) is not known.
 Final board state: exp3 kernel retained, coordinator/waiting active, Switch absent.
+
+## 2026-12-08 installer, cadence and final minute
+
+[Full follow-up report](VALIDATION-2026-12-08.md): explicit kernel update/boot/
+confirmation and a real accelerated userspace rollback timer passed on the
+existing exp3 board. A 90-second frame trace identifies refresh-boundary cadence
+pairs and bursty input; no buffering was added. The final separate 60-second
+1080p30 run averaged 6.152 ms processing and 16.229 ms arrival-to-vblank, with
+zero video/audio error counters and six 66.67 ms display intervals. This is a
+bounded result, not proof that earlier rare gaps or all release gates are solved.
+
+After that final benchmark, the restored normal worker logged one EPIPE/underrun.
+The benchmark zero counters do not include this later event; rare audio
+interruption remains open, with no buffering increase applied.

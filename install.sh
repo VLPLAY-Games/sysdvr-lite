@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installer for sysdvr-lite 2.0.0 (SysDVR + Frame Tap USB dock).
+# Installer for sysdvr-lite 2.1.0 (SysDVR + Frame Tap USB dock).
 #
 # SUPPORTED ONLY: Orange Pi Zero 2W running Armbian (Debian based).
 # It syncs the clock if needed, installs git and the build dependencies, clones the repository
@@ -23,6 +23,7 @@
 #   --force                      try another arm64 board or distro (Debian based): skips the Orange Pi Zero 2W check
 #   --language en|ru             interface language (asked on first interactive install, default en)
 #   --direct-nv12                request direct NV12 (requires separately installed supported kernel; GPU fallback)
+#   --kernel-bundle PATH        explicitly install validated exp3 kernel; requires reboot/confirmation
 #   --gpu                        use GPU conversion; omit both flags to preserve the preference
 #   --yes, -y                    do not ask for confirmation (required when there is no terminal)
 
@@ -37,6 +38,7 @@ SET_CMA=1
 VIDEO_MODE=""             # --video-mode: kernel video= parameter, or "off"
 INTERFACE_LANGUAGE=""
 DOCK_VIDEO_MODE=preserve
+KERNEL_BUNDLE=""
 ASSUME_YES=0
 FORCE=0
 BINARY=0                  # prebuilt binary instead of a build on the board
@@ -59,6 +61,7 @@ usage() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --kernel-bundle) KERNEL_BUNDLE="${2:?missing kernel archive}"; shift 2 ;;
         --direct-nv12) DOCK_VIDEO_MODE=nv12; shift ;;
         --gpu) DOCK_VIDEO_MODE=gpu; shift ;;
         --language) INTERFACE_LANGUAGE="${2:?missing value}"; shift 2 ;;
@@ -299,6 +302,10 @@ else
 fi
 step "Enabling automatic USB source selection"
 sh "$HERE/dock/deploy.sh" "$DOCK_BUILD" "$DOCK_VIDEO_MODE"
+if [ -n "$KERNEL_BUNDLE" ]; then
+    python3 "$HERE/dock/kernel/de33-nv12/install-kernel.py" install "$KERNEL_BUNDLE"
+    REBOOT_NEEDED=1
+fi
 
 # ---- summary --------------------------------------------------------------------------------
 step "Done"

@@ -1,4 +1,4 @@
-# sysdvr-lite 2.0.0 dock manager
+# sysdvr-lite 2.1.0 dock manager
 
 The released SysDVR 1.3.1 source, binary, unit and configuration are retained.
 The new manager chooses one systemd-owned display client from USB sysfs IDs:

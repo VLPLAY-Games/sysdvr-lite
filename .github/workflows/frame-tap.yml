@@ -1,4 +1,4 @@
-name: USB dock 2.0.0
+name: USB dock 2.1.0
 on:
   push:
     paths: ['dock/**', 'frame-tap/**', 'install.sh', 'update.sh', 'tools/**', 'packages.txt', '.github/workflows/frame-tap.yml']

@@ -1,7 +1,9 @@
 # 2.1.0 release readiness
 
-Work is on `experiment/opi-video-pipeline`. This document records gates, not a
-claim that 2.1.0 is published or that untested configurations are supported.
+This is the 2.1.0 validation checklist and historical preparation record. Release
+publication does not imply every configuration or item below has been validated.
+Current results are in [the final report](VALIDATION-2026-12-08.md); open limits
+remain in [known issues](KNOWN-ISSUES.md).
 
 ## Established baseline
 
@@ -107,3 +109,18 @@ deployment. This closes that local client-package check; downloading a future
 published asset and installation on a fresh OS remain untested. The 136ms input
 gap and phase-dependent presentation cadence remain open by design; increasing
 buffering/latency was explicitly declined by the owner.
+
+## Explicit kernel installer follow-up, 2026-12-08
+
+A board-restricted opt-in kernel installer now exists, exposed by install/update
+as `--kernel-bundle PATH`. It is not a mandatory kernel change or a published
+kernel download. It preserves usrmerge, stock files, DTB, unrelated boot
+arguments and the actual previous boot selection. Generated initramfs files have
+content-versioned names to preserve rollback even on a same-version reinstall.
+
+The existing exp3 test board accepted staging, initramfs generation, boot and
+confirmation. A real rollback timer with a temporary 15-second interval restored
+the saved selection and rebooted. Host rollback and reinstall-preservation tests
+pass. This closes those bounded checks, not clean-OS stock-to-custom migration,
+bootloader recovery, arbitrary Armbian compatibility or published-asset delivery.
+See [installation details](INSTALL-UPDATE-2.1.0.md#explicit-kernel-installation-2026-12-08-candidate).

@@ -9,9 +9,11 @@ Retail focus observation is gated by SFTM, as requested in upstream PR125. A rec
 
 The custom manager/overlay are carried forward from our tested downstream UI, rather than incorporating unrelated stock network/viewer settings. No automatic overclocking is introduced. Legacy network/webcam settings are ignored. Network source files are removed; the report protocol’s unused network enum returns failure.
 
-Published 2.0.0 assets remain unchanged. Current source and CI use this consolidated v0.7.26 integration patch; historical patch series remain in Git history. The current candidate was installed and verified from SD for hardware testing; this is not a replacement release archive.
+Release 2.1.0 carries the tested v0.7.26 console binaries from the 2026-12-04 refresh of 2.0.0. The one integration patch and matching patched-source archive describe that build. Historical series remain in Git history. Dock kernel/renderer changes do not require another Switch binary update.
 
-Required hardware checks: HOME60; each game profile; Witcher loading/cutscenes/gameplay audio; Persona 1080p30; HOME/game and airplane-mode dialog; Album/Controller/MyPage audio; screen-off; USB/HDMI reconnect; dock-only latency/CMA and sustained stability. Verify the new in-place path is actually selected in console logs. No console CPU/latency benefit is claimed from upstream measurements alone.
+Latest owner checks passed late USB attach in HOME, HDMI removal/restoration with panel wake, return to game audio, system applet audio and Persona 1080p30. These supersede earlier pending-candidate notes below for those specific scenarios. A complete 720p60 game matrix and arbitrary firmware coverage are not claimed.
+
+Broader regression checklist: HOME60; each game profile; Witcher loading/cutscenes/gameplay audio; Persona 1080p30; HOME/game and airplane-mode dialog; Album/Controller/MyPage audio; screen-off; USB/HDMI reconnect; dock-only latency/CMA and sustained stability. Verify the new in-place path is actually selected in console logs. No console CPU/latency benefit is claimed from upstream measurements alone.
 
 Owner checked Controllers, Album and MyPage audio successfully on this candidate. Console logs confirm in-place video capture is active for Witcher gameplay; some UI surfaces fall back to the copy path after a pin failure. The owner also checked Persona 1080p30 and its audio; 720p60 was checked in HOME only. A five-minute Persona 1080p30 dock run had no client restarts, audio underruns, write errors or queue overflows. Dock packet-to-vblank timing averaged 20.33 ms (p95 24.37 ms; 7847 valid trace samples over approximately 262 seconds of the five-minute stability window). Client CPU averaged 7.48% of one core; free CMA stayed at 65.36 MiB of 128 MiB and CPU temperature was 57.7–59.9 C. This is not end-to-end latency or a controlled comparison with older builds.
 
@@ -43,7 +45,6 @@ reboot Atmosphere. See [profiles and limits](USB-ONLY-PROFILES.md).
 
 CI checks the exact upstream commit, one-patch application, four downstream
 fixtures and eight upstream policy/audio fixtures. These do not replace the
-pending physical reconnect/profile checks. No main release archive is replaced
-by this source consolidation.
+pending physical reconnect/profile checks. The matching release archive retains the tested console payload.
 
 Late-game-attach audio candidate: keep retail audout interception available while Stream and Game audio are enabled even before a receiver connects, so existing PCM output sessions remain usable after late attach. PCM/debug reads remain gated by active capture. This adds forwarding IPC hops without a viewer; the owner confirmed restored audio in the late-attach scenario. Switch-side IPC overhead remains unmeasured; dock timings do not measure it. No additional buffering or AM patch is introduced.

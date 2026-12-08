@@ -1,4 +1,4 @@
-# Known issues — 2.0.0
+# Known issues — 2.1.0
 
 ## Firmware coverage
 
@@ -65,13 +65,14 @@ are retained.
 
 ## Game audio after connecting to an already running game
 
-- **Status:** investigating, reported 2026-12-04 on the 0.7.26 candidate.
-- Launching Witcher 3 without the dock, connecting in HOME, then returning to
-  the game can leave game audio missing even while video works. The owner
-  also recalls a similar case in Persona 5 Royal's third semester.
-- Retail audout sessions opened while no viewer is present currently bypass
-  interception. Existing sessions cannot be intercepted retroactively; the affected
-  boot log has no game audout opening/PCM feed whereas the previous working
-  boot does. A candidate keeps the proxy available while Stream and Game audio
-  are enabled, but reads PCM only during capture. Hardware retest and overhead
-  checks are pending; other recorder/handoff causes are not ruled out.
+The owner confirmed restored audio with the v0.7.26 integration: retail audout interception remains available while Stream and Game audio are enabled before receiver connection. PCM reads remain capture-gated. This adds forwarding IPC without a viewer; Switch-side overhead is unmeasured and compatibility with all titles is not established.
+
+## NV12 presentation cadence and rare audio underruns
+
+Direct NV12 is opt-in and specific to the tested Orange Pi H618 kernel. The final 1080p30 minute measured 6.152 ms average dock processing, with six 66.67 ms display intervals and zero error counters. A separate 90-second run showed many 50/16.7 ms cadence pairs as arrival timing crosses 60 Hz refresh boundaries. Longer upstream delivery gaps also remain. No extra pacing wait or playback buffering is enabled.
+
+One ALSA EPIPE/underrun occurred after the final minute in normal service; earlier ten-minute testing also saw rare recoveries. Short clean tests do not establish that this is fixed. Buffer size remains 50 ms. [Full report](VALIDATION-2026-12-08.md).
+
+## Kernel installation and recovery scope
+
+The optional exp3 installer only accepts the tested Armbian Orange Pi Zero 2W / 6.18.57 baseline and preserved stock DTB/files. It passed reinstall, updater, boot/confirm and accelerated userspace timer rollback on an existing exp3 system. Fresh-OS stock-to-custom migration is untested. The rollback timer cannot rescue a kernel failing before systemd; physical microSD recovery is required. Ordinary updates do not install the kernel. Intermittent network/SSH loss was observed even while the game remained visible; its cause is not established.

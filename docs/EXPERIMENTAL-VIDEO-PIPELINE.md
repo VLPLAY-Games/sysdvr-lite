@@ -173,3 +173,22 @@ SIGUSR2 is an experimental same-session GPU/NV12 diagnostic toggle. It changes
 the requested path at the next frame, keeping USB/ALSA active. A requested NV12
 mode alone is not proof of direct scanout: verify the plane candidate, successful
 commits, absence of rejection and actual frame statistics.
+
+### Per-frame cadence evidence
+
+For an explicit diagnostic session, `SYSDVR_LATENCY=1` together with
+`SYSDVR_VIDEO_TRACE=/absolute/new-file.csv` records monotonic nanoseconds for
+packet arrival, HDMI submission and vblank of each presented frame. Existing
+files are not overwritten. Analyze with `tools/analyze-frame-trace.py` after a
+normal receiver exit flushes stdio. This is optional measurement, not a playback
+queue or timing change. Presented-frame arrival intervals omit frames skipped
+before presentation; the separate input cadence counters still cover decoded
+input packets. An adjacent 50/16.7 ms pair with regular input is evidence of
+refresh-boundary quantization, not proof of a universal root cause or a reason
+to hide genuinely missing frames. Even pacing by waiting can raise latency and
+has not been enabled.
+
+
+## Release 2.1.0 scope
+
+The measured synchronous direct NV12 path is an explicit opt-in feature in 2.1.0. Parallel rendering remains optional/experimental. Default GPU output is retained, and unsupported capabilities fall back to it. See [final validation](VALIDATION-2026-12-08.md) for cadence/audio limits and [installation](INSTALL-UPDATE-2.1.0.md) for the board-restricted kernel path.

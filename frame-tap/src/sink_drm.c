@@ -142,6 +142,19 @@ static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec, void *dat
         if(dt>42)d->cadence_long++;
     }
     d->cadence_prev=tick;
+    /* Optional per-frame evidence, no scheduling or buffering policy change. */
+    static FILE *trace;
+    static int trace_opened;
+    if(!trace_opened) {
+        trace_opened=1;
+        const char *path=getenv("SYSDVR_VIDEO_TRACE");
+        if(path) { trace=fopen(path,"wx");if(!trace)perror("video trace"); }
+    }
+    if(trace) {
+        fprintf(trace,"%llu,%llu,%llu\n",(unsigned long long)d->inflight_recv,
+                (unsigned long long)d->inflight_ready,(unsigned long long)tick);
+        /* Diagnostic sessions end with normal exit; stdio flushes there. */
+    }
     double work=d->inflight_ready>=d->inflight_recv?(d->inflight_ready-d->inflight_recv)/1e6:0;
     d->work_samples[d->lat_n]=work;d->work_sum+=work;
     d->lat_samples[d->lat_n]=ms;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates both sysdvr-lite 2.0.0 backends and their coordinator:
+# Updates both sysdvr-lite 2.1.0 backends and their coordinator:
 # pulls the latest code, installs any build package that is missing (for example if you removed it),
 # rebuilds, installs the new binary and restarts the service.
 # It does not touch the CMA setting or your service options (decoder, audio device), which live in
@@ -11,11 +11,13 @@
 #        sudo ./update.sh --language en|ru  (change interface language only, no download or rebuild)
 #   --direct-nv12  request supported direct NV12; --gpu selects GPU conversion
 #   Omit both flags to preserve the saved video preference. Neither installs a kernel.
+#   --kernel-bundle PATH  explicitly install validated exp3 kernel; requires reboot/confirmation
 #   --no-pull  rebuild the current checkout only          --build  build from source even if installed with --binary
 set -euo pipefail
 
 INTERFACE_LANGUAGE=""
 DOCK_VIDEO_MODE=preserve
+KERNEL_BUNDLE=""
 UPDATE_OPTIONS=0
 PULL=1
 FORCE_BUILD=0
@@ -24,6 +26,7 @@ UNIT=sysdvr-lite.service
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --kernel-bundle) KERNEL_BUNDLE="${2:?missing kernel archive}"; UPDATE_OPTIONS=1; shift 2 ;;
         --direct-nv12) DOCK_VIDEO_MODE=nv12; UPDATE_OPTIONS=1; shift ;;
         --gpu) DOCK_VIDEO_MODE=gpu; UPDATE_OPTIONS=1; shift ;;
         --language) INTERFACE_LANGUAGE="${2:?missing value}"; shift 2 ;;
@@ -136,3 +139,6 @@ else
 fi
 step "Installing automatic USB source selection"
 sh "$HERE/dock/deploy.sh" "$DOCK_BUILD" "$DOCK_VIDEO_MODE"
+if [ -n "$KERNEL_BUNDLE" ]; then
+    python3 "$HERE/dock/kernel/de33-nv12/install-kernel.py" install "$KERNEL_BUNDLE"
+fi
