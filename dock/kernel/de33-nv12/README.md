@@ -1,6 +1,6 @@
 # Experimental H618 DE33 NV12 driver
 
-Status, 2026-12-07: **exp3 passes native/scaled synthetic patterns and live
+Status, 2.1.0 / 2026-12-08: **exp3 passes native/scaled synthetic patterns and live
 1080p30; direct NV12 remains experimental**. The owner now keeps the custom
 kernel and direct client enabled on the test board. Stock kernel and production
 client are preserved. Release 2.1.0 provides these patches and an explicit opt-in kernel-bundle installer; ordinary client updates do not change the kernel.

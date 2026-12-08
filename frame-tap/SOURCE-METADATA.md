@@ -1,6 +1,6 @@
 # Optional source metadata for menu-only audio buffering
 
-Status: console-validated for sysdvr-lite 2.0.0 (HOME, player selection and Persona game transitions).
+Status: console-validated for sysdvr-lite 2.1.0 (HOME, player selection and Persona game transitions).
 
 Stock SFTR v2 contains no unambiguous active-source field. Packet size, frame
 rate, picture size and idle status must not be used to enable a menu playback
@@ -40,6 +40,6 @@ No clocks, FPS policy, video capture, memory donor, USB endpoint or encoding
 settings change in this Switch patch. SysDVR sources, binary and service are
 unchanged. The profile selector is a later separate change.
 
-Release 2.0.0 ships all 19 console patches. This document describes the metadata
+The original 2.0.0 series shipped 19 console patches; 2.1.0 carries the consolidated v0.7.26 integration. This document describes the metadata
 subset, not the complete patch series. Only firmware22.5.0 was tested; menu/game
 handoffs may pause. [Known issues](../docs/KNOWN-ISSUES.md).

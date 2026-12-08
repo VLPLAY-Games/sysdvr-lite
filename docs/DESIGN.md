@@ -70,7 +70,7 @@ A static localized waiting worker owns the display when no stream is active.
 See [services and handoffs](../dock/README.md) and
 [Frame Tap protocol/source metadata](../frame-tap/SOURCE-METADATA.md).
 
-The current Switch source applies one integration patch to upstream v0.7.26; published 2.0.0 assets retain the earlier v0.7.23 build. Its USB-only
+The current Switch source applies one integration patch to upstream v0.7.26; the refreshed 2.0.0 Switch package and 2.1.0 use the v0.7.26 build. Its USB-only
 profiles are 720p30/720p60/1080p30; HOME uses a separate native720p60 cap.
 Direct fallback audio uses whole-frame reads and bounds on sample allocations,
 ignores unused descriptor fields, mixes concurrent sources in the existing
