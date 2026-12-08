@@ -1,0 +1,53 @@
+{
+  "base": {
+    "watertight": true,
+    "components": 1,
+    "triangles": 5088,
+    "bounds_mm": [
+      [
+        -34.5,
+        -22.0,
+        0.0
+      ],
+      [
+        34.5,
+        22.0,
+        20.399999618530273
+      ]
+    ],
+    "volume_mm3": 12864.735027664807
+  },
+  "lid": {
+    "watertight": true,
+    "components": 1,
+    "triangles": 5340,
+    "bounds_mm": [
+      [
+        -34.5,
+        -22.0,
+        -7.699999809265137
+      ],
+      [
+        34.5,
+        22.0,
+        1.600000023841858
+      ]
+    ],
+    "volume_mm3": 5139.650196534522
+  },
+  "nominal_fit_checks": "PCB envelopes with holes clear plastic; cap clears base; actual parts need fit test",
+  "port_reference": {
+    "source": "user original 3MF cutouts, not factory dimension drawing",
+    "usb_centres_x_mm": [
+      -21.55,
+      -8.94
+    ],
+    "hdmi_centre_x_mm": 20.175,
+    "usb_pitch_mm": 12.61,
+    "usb2_to_hdmi_mm": 29.115,
+    "plug_envelope_mm": [
+      14.3,
+      9.4
+    ]
+  }
+}
