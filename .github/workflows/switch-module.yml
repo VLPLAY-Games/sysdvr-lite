@@ -49,4 +49,17 @@ jobs:
       - name: Upload
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" exefs.nsp SysDVR-USB-screenwatch.zip --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          have=0
+          for file in exefs.nsp SysDVR-USB-screenwatch.zip; do
+            if printf '%s\n' "$assets" | grep -Fxq "$file"; then have=$((have+1)); fi
+          done
+          if [ "$have" -eq 2 ]; then
+            echo 'Keeping the verified release assets already attached.'
+          elif [ "$have" -eq 0 ]; then
+            gh release upload "$GITHUB_REF_NAME" exefs.nsp SysDVR-USB-screenwatch.zip --repo "$GITHUB_REPOSITORY"
+          else
+            echo 'Incomplete preattached release assets; refusing to overwrite.' >&2
+            exit 1
+          fi

@@ -1,4 +1,4 @@
-# sysdvr-lite 2.1.0 dock manager
+# sysdvr-lite 2.1.1 dock manager
 
 The released SysDVR 1.3.1 source, binary, unit and configuration are retained.
 The new manager chooses one systemd-owned display client from USB sysfs IDs:
@@ -77,3 +77,7 @@ CLOSEFB fall back to RMFB and may show a brief transition.
 Release coverage: only Switch firmware **22.5.0** was tested. Menu/game handoffs
 can pause briefly; after a Switch reboot, Ultrahand may need one open/close cycle before capture works normally. See
 [known issues](../docs/KNOWN-ISSUES.md) and [latest measurements](../docs/AUDIO-VALIDATION.md).
+
+## 2.1.1 maintenance release
+
+The dock adds stricter decoder/DRM checks, independent audio recovery, NV12 framebuffer caching, on-demand GPU initialization, stage timing and transactional deployment. The reference-preserving two-slot queue remains; drop/IDR and transition-snapshot experiments are excluded. Short black game/menu transitions and rare audio underruns remain documented. Kernel and console binaries are unchanged. [Release validation](../docs/VALIDATION-2.1.1.md).

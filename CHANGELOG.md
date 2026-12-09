@@ -1,22 +1,26 @@
 # Changelog
 
-## 2.1.1 (unreleased)
+## 2.1.1 (2026-12-09)
 
-- Candidate withdrawn from the live board after severe 720p60 menu-transition flicker in the new ingress/IDR recovery path; pre-ingress executable restored and owner confirmed flicker disappeared. See `docs/VALIDATION-2.1.1.md`.
+### Waiting screen
+- Remove the redundant automatic-source footer, move the version to the bottom-right corner and show active HDMI resolution/refresh below the audio device.
+- Add a red status line when EDID is unavailable or invalid; show `Hardware video decoding + NV12` when direct NV12 is selected. Keep English/Russian layouts and saved renderer settings consistent between workers.
 
-- Simplify the common waiting screen by removing the redundant automatic-source footer text. Move the version to the bottom-right corner, show the active HDMI resolution/refresh below the audio device, and add a red third status row when EDID is missing or invalid.
-- Show `Hardware video decoding + NV12` (and its Russian translation) when direct NV12 mode is selected; retain the normal label after a scanout initialization failure. Load the saved renderer setting in the idle service too.
-- Keep scanout buffer ownership unchanged on failed GPU modesets/page flips and let the receiver recover instead of writing into the front buffer.
-- Validate H.264 parameter IDs, Exp-Golomb control ranges, frame-number/POC shifts and supported geometry before narrowing kernel fields.
-- Use nonblocking Cedrus dequeues; abort failed/timed-out media requests before dequeue and check OUTPUT/request completion errors.
-- Recover missing HDMI audio independently of video, discard the stale PCM generation and fade reopened output without adding samples.
-- Stage the frozen SysDVR backend, both dock clients, service options and units together; roll them all back if deployment fails. Require a ready, stable display worker rather than just a running source manager.
-- Log the renderer that successfully submitted a frame, including GPU fallback after a rejected NV12 commit.
-- Keep USB/audio/status parsing moving when the two-slot compressed video queue is full. Drop the broken dependency chain and request a fresh IDR without overwriting an active decoder item or enlarging queues.
-- Timestamp contributing USB-read completions, packet assembly/enqueue, dequeue, decoder-ready callback and presentation separately. Extend bounded frame traces and their analyzer with per-stage distributions; preserve legacy three-column trace support.
-- Cache bounded NV12 framebuffer imports by allocation identity and layout; retain only the active scanout decoder lease and invalidate imports before decoder teardown.
-- Defer EGL/GBM/shader initialization when a direct-NV12 candidate is available; initialize GPU in the render thread when fallback or a video overlay needs it. Live NV12/GPU/NV12 switching passed; first lazy GPU initialization incurred an approximately 250 ms processing spike, so it trades first-fallback smoothness for startup memory savings.
-- Live 1080p30 NV12 validation and long-interval decomposition are recorded in `docs/VALIDATION-2.1.1.md`; rare audio underruns and uneven cadence remain open. No changes to console binaries, kernel, queue capacities or latency targets.
+### Reliability and updates
+- Preserve scanout ownership after failed GPU modesets/page flips. Validate H.264 bounds and check Cedrus request completion/dequeue errors before continuing.
+- Recover HDMI audio independently of video; discard obsolete PCM and fade reopened output without adding samples or increasing the ALSA buffer.
+- Stage the frozen SysDVR backend, both dock clients, units and options as one deployment transaction; restore previous files/settings if worker health checks fail.
+- Keep the original reference-preserving compressed-video queue. The attempted nonblocking drop/IDR policy was rejected after a real menu-transition recovery loop and is not included.
+
+### NV12 and diagnostics
+- Cache framebuffer imports by DMA allocation identity and layout, with bounded capacity, active-scanout leases and invalidation before decoder teardown.
+- Defer EGL/GBM/shader initialization while direct NV12 is usable; initialize GPU on demand for fallback/overlays. The first GPU use can pause longer; initialized GPU resources remain available afterward.
+- Report the actual submitted renderer and separate host USB, queue, decoder, rendering and vblank timing stages. Support bounded stage traces and legacy trace analysis.
+
+### Validation and known limits
+- Host/native arm64 and ASan/UBSan checks cover protocol, parser, request failures, audio recovery, deployment rollback, queue backpressure and cache lifetime. See [2.1.1 validation](docs/VALIDATION-2.1.1.md) for final live results and rejected candidates.
+- The short black transition between game and system menu remains. Attempts to hold the previous picture produced artifacts and were excluded. Rare audio underruns and uneven cadence also remain open.
+- Kernel, Switch binaries, queue capacities and the 50 ms ALSA buffer are unchanged. Frame Tap console files remain the tested v0.7.26 payload; existing 2.1.0 users need only update the board.
 
 ## 2.1.0 (2026-12-08)
 

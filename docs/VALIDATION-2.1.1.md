@@ -1,8 +1,8 @@
 # Orange Pi 2.1.1 reliability candidate — 2026-12-09
 
-**Live regression: this candidate was withdrawn from the board after severe menu flicker. See the rollback section at the end.**
+**Release status:** the final 2.1.1 build restores the reference-preserving queue and excludes every transition-holding experiment. The failed candidates and rollback below are historical; see the final release control section at the end.
 
-This candidate implements audit items 1–10 on `fix/2.1.1-waiting-screen`, alongside the previously prepared waiting-screen changes. It is not a published release.
+Release 2.1.1 includes the waiting-screen, reliability, timing, NV12 cache and lazy GPU changes. The attempted nonblocking overflow policy (audit item 5) is withdrawn; the original queue/backpressure policy remains.
 
 ## Changes
 
@@ -12,7 +12,7 @@ This candidate implements audit items 1–10 on `fix/2.1.1-waiting-screen`, alon
 | 2: H.264 bounds | SPS/PPS IDs, narrow Exp-Golomb fields, frame-number/POC shifts, reference counts and coded geometry are checked before narrowing kernel controls. Empty/truncated headers fail safely. |
 | 3: Cedrus completion | The V4L2 device is nonblocking. Request timeout/error returns before dequeuing; OUTPUT index/error flags and request reinitialization are checked. The existing 500 ms failure timeout is unchanged. |
 | 4: Independent audio recovery | Missing/broken HDMI audio clears only the obsolete PCM generation. Fresh audio retries the output device; video continues. Reopening uses an in-place fade, with no added samples. |
-| 5: USB head-of-line blocking | A full two-slot video queue no longer waits inside the shared parser. A dropped dependent picture gates later P/B pictures until a fresh IDR; only queued, unpinned pictures can be replaced by an IDR. Audio/status handling continues. |
+| 5: USB head-of-line blocking | The attempted drop/IDR recovery caused a real menu-transition loop and is excluded. A full two-slot queue uses the original cancellable backpressure; queued reference pictures are preserved and reader waits are reported. Shared-parser audio/status blocking is not claimed solved. |
 | 6: Measurement boundaries | Contributing USB read completions, assembly, enqueue/dequeue, decoder-ready callback, presentation start, submission and vblank have separate monotonic timestamps. |
 | 7: Installation transaction | Both dock executables, the frozen SysDVR executable, units and service options are staged and restored together on failure. Notify readiness and a stable worker PID are required; a running manager alone is insufficient. |
 | 9: Lazy GPU initialization | A compatible direct-NV12 candidate skips EGL/GBM/shader setup. Actual GPU fallback initializes it in the drawing thread; a failed fallback still fails video closed. |
@@ -334,3 +334,71 @@ recovery without a decoder-teardown loop. No extra queue capacity or buffering
 has been introduced as a workaround. Cache/lazy GPU should be revalidated only
 with a stable recovery policy; they are not independently established as the
 cause of this observed loop.
+
+
+## Final release build and 60-second control — 2026-12-09
+
+The owner selected release with the original short black game/HOME transition.
+All picture-holding candidates (pinned NV12, independent NV12 copy, extra vblank,
+RGB bridge, transparent priming and initial GPU frames) were rejected after live
+visual artifacts and **are absent from the final source and installed binary**.
+The owner had confirmed that the pre-ingress rollback removed the severe menu
+flicker. The release restores that reference-preserving queue policy while
+retaining the independently tested NV12 cache, lazy GPU, stage timing and earlier
+reliability/UI/deployment fixes. This is not a claim that the black gap is fixed.
+
+The final native Debian 13 arm64 package contains all three executables and a
+runtime package list. SHA-256 verification, `fetch-binary.sh --stage-only` and
+transactional `dock/deploy.sh` installation passed on the actual board, with saved
+NV12 preference preserved and `/opt/sysdvr-dock-2.0.0/VERSION` reporting 2.1.1.
+The packaged/installed/running Frame Tap executable matches SHA-256
+`31ebab0a1b266dff7b63be95aea56602e38a4094aca440597caf4dacffcf4745`.
+The trace override was removed after actual frame output. Current diagnostic
+settings expire at the next ordinary client start; the trace itself is bounded.
+
+After warm-up, an explicitly selected **60.000-second CLOCK_MONOTONIC window**
+contained 1796 NV12 presentations; first-to-last span 59.983334 s, 29.925 presented
+FPS. This is real 1080p30 on HDMI1080p60. No other build was running as a decoder
+benchmark during the window.
+
+| Stage / aggregate | Mean | Global p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Decoder call → decoded callback | 6.830 ms | 7.152 ms | 17.558 ms |
+| USB tail read → HDMI submission | 6.938 ms | 7.273 ms | 17.927 ms |
+| Renderer entry → submission | 0.011 ms | 0.021 ms | 0.054 ms |
+| Submission → vblank | 10.153 ms | 12.237 ms | 15.933 ms |
+| USB tail read → vblank | 17.090 ms | 18.958 ms | 25.733 ms |
+
+There were **13 display intervals above 42 ms** and **one ALSA -EPIPE/underrun**
+within the selected minute, at monotonic 1039.953927 s. These are included, not
+hidden by a zero-error claim. No fatal decoder/DRM failure, worker restart or
+video session reset occurred in the selected window. PID 8786 and NRestarts=2
+remained unchanged; the two retries preceded warm-up and are the existing rapid
+restart/framing limitation. Every traced presentation used NV12. Different scenes
+and refresh phases prevent attributing the difference from older 6.15/8.16 ms
+measurements to the cache alone. These are host-side boundaries, not capture-to-
+photon or acoustic latency.
+
+Final checks: **15/15 host Release, 15/15 ASan/UBSan, 15/15 native dock tests**,
+five native frozen-runtime executable checks, the frozen SysDVR source/build-input
+integrity guard, language-only update fixtures and `git diff --check` pass.
+LeakSanitizer was disabled under ptrace; memory-leak freedom is not established.
+The ingress regression test now verifies backpressure, unmodified pending/pinned
+pictures, preserved IDR prefixes and shutdown cancellation; it no longer asserts
+nonblocking audio parsing under a full queue. Kernel and Switch payloads are
+unchanged, and renamed console assets were verified byte-identical to 2.1.0.
+
+Local control evidence, raw CSV, selected-window CSV/JSON, monotonic journal,
+process/fd/framebuffer snapshots and binary hashes are saved at
+`project-notes/release-2.1.1/final-control/`. Failed transition experiments are
+kept separately in `project-notes/opi-nv12-cache-2026-12-09/` for future work.
+
+
+The owner retested the **final release composition** and explicitly confirmed
+that game ↔ menu has only the original short black transition, without severe
+flicker or colored flashes. The cache was confirmed by unchanged NV12 framebuffer
+IDs 54/57/58 across the control window. RSS was 6232 → 6244 KiB and there was no
+GPU render-node fd during that run, confirming lazy GPU initialization remained
+in effect. These memory samples are descriptive, not a leak test. Release upload
+jobs preserve preattached verified artifacts instead of silently replacing tested
+native/unchanged console payloads with later CI rebuilds.

@@ -1,8 +1,8 @@
 # Frame Tap ingress and host timing
 
-The receiver keeps two compressed-video slots, including the item being decoded. There is no video prefill, added sleep, larger video queue or ALSA buffer change. The shared USB parser never waits on the decoder's condition variable.
+The receiver keeps two compressed-video slots, including the active decoder item. No video prefill, additional pacing sleep, larger video queue or ALSA buffer is introduced.
 
-When both slots are occupied, a non-key picture is discarded and a fresh key picture is requested using the existing console command. The valid queued prefix may finish, but subsequent dependent pictures are discarded until a key picture arrives. A key picture can replace unpinned queued items; it cannot overwrite the active decoder item. This preserves reference correctness and continued audio/status parsing under overload, at the cost of a visible video recovery pause if overload occurs. Counters distinguish overflow, discarded pictures and replacement by an IDR. This is not a guarantee of zero drops or uninterrupted video under sustained decoder overload.
+The release restores the original full-queue condition-variable backpressure to preserve compressed reference pictures. The attempted nonblocking drop/IDR recovery policy caused a real 720p60 menu-transition reset loop and was withdrawn. `reader_queue_waits` and `max_reader_wait_ms` report this wait; later audio/status packets in the same USB read can be delayed. This known limitation is not claimed solved. Queue waiting is cancellable at shutdown.
 
 `SYSDVR_LATENCY=1` enables per-stage summaries. `SYSDVR_VIDEO_TRACE=/tmp/example.csv` additionally captures at most 9000 presented frames. Trace data is buffered and flushed every 150 frames, then closed at the limit. With the installed PrivateTmp service, read it through `/proc/WORKER_PID/root/tmp/example.csv` from the host. Captures omit decoded pictures skipped before presentation and compressed pictures discarded on ingress.
 
@@ -25,7 +25,7 @@ The CSV has no header and retains the original first three columns:
 | 11 | Console video sequence |
 | 12 | Actual renderer: 1 GPU, 2 NV12 |
 
-`python3 tools/analyze-frame-trace.py TRACE.csv` accepts both this format and historical three-column captures. The stage distributions distinguish contributing-read span, parser work/backlog within a read, enqueue/copy, queue residence, decoder preparation/reset, decode-to-frame callback, presenter queueing, render/submission and submission-to-vblank wait. The callback boundary excludes rendering from the decoder stage. The old “work” aggregate remains USB-tail-read completion to submission, including internal queueing; it is not pure decoding.
+`python3 tools/analyze-frame-trace.py TRACE.csv` accepts both this format and historical three-column captures. The stage distributions distinguish contributing-read span, parser work/backlog within a read, enqueue/copy (including full-queue backpressure), queue residence, decoder preparation/reset, decode-to-frame callback, presenter queueing, render/submission and submission-to-vblank wait. The callback boundary excludes rendering from the decoder stage. The old “work” aggregate remains USB-tail-read completion to submission, including internal queueing; it is not pure decoding.
 
 For GPU output, submission is recorded immediately before the page-flip ioctl. For direct NV12 it is immediately before the blocking atomic commit, after framebuffer preparation/test. Vblank remains the driver's page-flip event or the latest CRTC sequence timestamp queried after a successful NV12 commit; it is not a photodiode measurement or a new flip-specific atomic completion guarantee. Sound propagation, display panel scanout/processing and console capture/encode latency remain unmeasured.
 
