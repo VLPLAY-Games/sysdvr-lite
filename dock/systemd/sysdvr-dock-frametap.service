@@ -6,6 +6,9 @@ StartLimitIntervalSec=60
 StartLimitBurst=10
 
 [Service]
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=15
 Environment=SYSDVR_DOCK_HANDOFF=1
 EnvironmentFile=-/etc/default/sysdvr-lite
 EnvironmentFile=-/etc/default/sysdvr-dock
@@ -16,7 +19,6 @@ RestartSec=3
 TimeoutStopSec=8
 WatchdogSec=20
 WatchdogSignal=SIGKILL
-NotifyAccess=main
 Nice=-5
 NoNewPrivileges=yes
 ProtectSystem=strict

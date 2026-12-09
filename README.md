@@ -1,5 +1,6 @@
-# sysdvr-lite 2.1.0
+# sysdvr-lite 2.1.1
 
+> **2.1.1 (in preparation):** simplified waiting screen and an NV12 mode indicator. Kernel and Switch binaries are unchanged.
 
 > **2.1.0:** optional direct NV12 output on Orange Pi Zero 2W, with the validated H618 exp3 kernel. Processing averaged **6.15 ms** versus about **13.40 ms** with GPU conversion (~54% less). The default stock-kernel GPU path stays available. Uneven cadence and rare audio underruns remain known limitations; these are dock-side timings, not end-to-end latency. [Latest report](docs/VALIDATION-2026-12-08.md).
 

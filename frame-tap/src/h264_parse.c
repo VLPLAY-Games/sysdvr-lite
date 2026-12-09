@@ -34,10 +34,24 @@ static uint32_t rue(br *b)
     if (z >= 32) { b->err = 1; return 0; }      /* not a valid code, and 1u << 32 is undefined */
     return z ? ((1u << z) - 1 + rbits(b, z)) : 0;
 }
+/* Validate before storing Exp-Golomb values in narrow kernel controls. */
+static uint32_t rue_max(br *b, uint32_t max)
+{
+    uint32_t value = rue(b);
+    if (value > max) { b->err = 1; return 0; }
+    return value;
+}
 static int32_t rse(br *b)
 {
     uint32_t k = rue(b);
-    return (k & 1) ? (int32_t)((k + 1) >> 1) : -(int32_t)(k >> 1);
+    return (k & 1) ? (int32_t)((k >> 1) + 1) : -(int32_t)(k >> 1);
+}
+
+static int32_t rse_range(br *b, int32_t min, int32_t max)
+{
+    int32_t value = rse(b);
+    if (value < min || value > max) { b->err = 1; return 0; }
+    return value;
 }
 
 int h264_parse_sps(const uint8_t *nal, size_t n, h264_sps *o)
@@ -51,43 +65,44 @@ int h264_parse_sps(const uint8_t *nal, size_t n, h264_sps *o)
     { uint32_t c = rbits(&b, 8); s->constraint_set_flags = 0;
       for (int k = 0; k < 6; k++) if (c & (0x80 >> k)) s->constraint_set_flags |= 1 << k; }
     s->level_idc = rbits(&b, 8);
-    s->seq_parameter_set_id = rue(&b);
+    s->seq_parameter_set_id = rue_max(&b, 31);
     s->chroma_format_idc = 1;
     int p = s->profile_idc;
     if (p == 100 || p == 110 || p == 122 || p == 244 || p == 44 || p == 83 || p == 86 || p == 118 || p == 128 || p == 138 || p == 139 || p == 134 || p == 135) {
-        s->chroma_format_idc = rue(&b);
+        s->chroma_format_idc = rue_max(&b, 3);
         if (s->chroma_format_idc == 3 && rbit(&b)) s->flags |= V4L2_H264_SPS_FLAG_SEPARATE_COLOUR_PLANE;
-        s->bit_depth_luma_minus8 = rue(&b);
-        s->bit_depth_chroma_minus8 = rue(&b);
+        s->bit_depth_luma_minus8 = rue_max(&b, 6);
+        s->bit_depth_chroma_minus8 = rue_max(&b, 6);
         if (rbit(&b)) s->flags |= V4L2_H264_SPS_FLAG_QPPRIME_Y_ZERO_TRANSFORM_BYPASS;
         if (rbit(&b)) {                       /* seq_scaling_matrix_present_flag: not supported */
             free(d); return -2;
         }
     }
-    s->log2_max_frame_num_minus4 = rue(&b);
+    s->log2_max_frame_num_minus4 = rue_max(&b, 12);
     o->log2_max_frame_num = s->log2_max_frame_num_minus4 + 4;
-    s->pic_order_cnt_type = o->poc_type = rue(&b);
+    s->pic_order_cnt_type = o->poc_type = rue_max(&b, 2);
     if (o->poc_type == 0) {
-        s->log2_max_pic_order_cnt_lsb_minus4 = rue(&b);
+        s->log2_max_pic_order_cnt_lsb_minus4 = rue_max(&b, 12);
         o->log2_max_poc_lsb = s->log2_max_pic_order_cnt_lsb_minus4 + 4;
     } else if (o->poc_type == 1) {
         if (rbit(&b)) { s->flags |= V4L2_H264_SPS_FLAG_DELTA_PIC_ORDER_ALWAYS_ZERO; o->delta_pic_order_always_zero = 1; }
         s->offset_for_non_ref_pic = rse(&b);
         s->offset_for_top_to_bottom_field = rse(&b);
-        s->num_ref_frames_in_pic_order_cnt_cycle = rue(&b);
+        s->num_ref_frames_in_pic_order_cnt_cycle = rue_max(&b, 255);
         for (int i = 0; i < s->num_ref_frames_in_pic_order_cnt_cycle; i++) s->offset_for_ref_frame[i] = rse(&b);
     }
-    s->max_num_ref_frames = rue(&b);
+    s->max_num_ref_frames = rue_max(&b, 16);
     if (s->max_num_ref_frames > 16) b.err = 1;      /* the DPB holds 16 frames at most */
     if (rbit(&b)) s->flags |= V4L2_H264_SPS_FLAG_GAPS_IN_FRAME_NUM_VALUE_ALLOWED;
-    s->pic_width_in_mbs_minus1 = rue(&b);
-    s->pic_height_in_map_units_minus1 = rue(&b);
+    s->pic_width_in_mbs_minus1 = rue_max(&b, 119);
+    s->pic_height_in_map_units_minus1 = rue_max(&b, 67);
     o->frame_mbs_only = rbit(&b);
     if (o->frame_mbs_only) s->flags |= V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY;
     else if (rbit(&b)) s->flags |= V4L2_H264_SPS_FLAG_MB_ADAPTIVE_FRAME_FIELD;
     if (rbit(&b)) s->flags |= V4L2_H264_SPS_FLAG_DIRECT_8X8_INFERENCE;
     o->width = (s->pic_width_in_mbs_minus1 + 1) * 16;
     o->height = (s->pic_height_in_map_units_minus1 + 1) * 16 * (o->frame_mbs_only ? 1 : 2);
+    if (o->height > 1088) b.err = 1;
     int err = b.err; free(d);
     return err ? -1 : 0;
 }
@@ -99,24 +114,25 @@ int h264_parse_pps(const uint8_t *nal, size_t n, h264_pps *o)
     br b = { d, dn, 0, 0 };
     memset(o, 0, sizeof *o);
     struct v4l2_ctrl_h264_pps *p = &o->v4l2;
-    o->pps_id = p->pic_parameter_set_id = rue(&b);
-    o->sps_id = p->seq_parameter_set_id = rue(&b);
+    o->pps_id = p->pic_parameter_set_id = rue_max(&b, 255);
+    o->sps_id = p->seq_parameter_set_id = rue_max(&b, 31);
     if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE;
     if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_BOTTOM_FIELD_PIC_ORDER_IN_FRAME_PRESENT;
-    p->num_slice_groups_minus1 = rue(&b);
+    p->num_slice_groups_minus1 = rue_max(&b, 7);
     if (p->num_slice_groups_minus1) { free(d); return -2; }       /* FMO: not supported */
-    p->num_ref_idx_l0_default_active_minus1 = rue(&b);
-    p->num_ref_idx_l1_default_active_minus1 = rue(&b);
+    p->num_ref_idx_l0_default_active_minus1 = rue_max(&b, 31);
+    p->num_ref_idx_l1_default_active_minus1 = rue_max(&b, 31);
     if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_WEIGHTED_PRED;
     p->weighted_bipred_idc = rbits(&b, 2);
-    p->pic_init_qp_minus26 = rse(&b);
-    p->pic_init_qs_minus26 = rse(&b);
-    p->chroma_qp_index_offset = rse(&b);
+    p->pic_init_qp_minus26 = rse_range(&b, -26, 25);
+    p->pic_init_qs_minus26 = rse_range(&b, -26, 25);
+    p->chroma_qp_index_offset = rse_range(&b, -12, 12);
     if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_DEBLOCKING_FILTER_CONTROL_PRESENT;
     if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_CONSTRAINED_INTRA_PRED;
     if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_REDUNDANT_PIC_CNT_PRESENT;
     p->second_chroma_qp_index_offset = p->chroma_qp_index_offset;
     /* optional High-profile tail */
+    if (b.err) { free(d); return -1; }
     size_t more_bits = dn * 8 - b.pos;
     int has_more = 0;
     if (more_bits > 8) has_more = 1;
@@ -129,7 +145,7 @@ int h264_parse_pps(const uint8_t *nal, size_t n, h264_pps *o)
     if (has_more) {
         if (rbit(&b)) p->flags |= V4L2_H264_PPS_FLAG_TRANSFORM_8X8_MODE;
         if (rbit(&b)) { free(d); return -2; }                      /* pic scaling matrix: not supported */
-        p->second_chroma_qp_index_offset = rse(&b);
+        p->second_chroma_qp_index_offset = rse_range(&b, -12, 12);
     }
     int err = b.err; free(d);
     return err ? -1 : 0;
@@ -141,7 +157,7 @@ int h264_peek_pps_id(const uint8_t *nal, size_t n)
     if (n < 3 || unescape(nal + 1, n - 1, &d, &dn)) return -1;
     br b = { d, dn, 0, 0 };
     rue(&b); rue(&b);
-    int id = rue(&b);
+    int id = (int)rue_max(&b, 255);
     free(d);
     return (b.err || id > 255) ? -1 : id;
 }
@@ -170,6 +186,7 @@ static void pred_weights(br *b, const h264_sps *sps, const h264_slice *s, struct
 int h264_parse_slice(const uint8_t *nal, size_t n, const h264_sps *sps, const h264_pps *ppss, h264_slice *o)
 {
     uint8_t *d; size_t dn;
+    if (!n) return -1;
     int type = nal[0] & 0x1F;
     if (n < 4 || (type != 1 && type != 5) || unescape(nal + 1, n - 1, &d, &dn)) return -1;
     br b = { d, dn, 0, 0 };
@@ -177,10 +194,14 @@ int h264_parse_slice(const uint8_t *nal, size_t n, const h264_sps *sps, const h2
     o->nal_ref_idc = (nal[0] >> 5) & 3;
     o->is_idr = type == 5;
     o->first_mb = rue(&b);
-    o->slice_type = rue(&b) % 5;
-    o->pps_id = rue(&b);
+    o->slice_type = rue_max(&b, 9) % 5;
+    o->pps_id = (int)rue_max(&b, 255);
     if (o->pps_id > 255) { free(d); return -1; }
     const h264_pps *pps = &ppss[o->pps_id];
+    if (b.err || sps->log2_max_frame_num < 4 || sps->log2_max_frame_num > 16 ||
+        (sps->poc_type == 0 && (sps->log2_max_poc_lsb < 4 || sps->log2_max_poc_lsb > 16))) {
+        free(d); return -1;
+    }
     o->frame_num = rbits(&b, sps->log2_max_frame_num);
     if (!sps->frame_mbs_only) { if (rbit(&b)) { free(d); return -2; } }   /* field pictures: unsupported */
     if (o->is_idr) o->idr_pic_id = rue(&b);
@@ -205,8 +226,8 @@ int h264_parse_slice(const uint8_t *nal, size_t n, const h264_sps *sps, const h2
     o->num_ref_l1 = pps->v4l2.num_ref_idx_l1_default_active_minus1 + 1;
     if (P || B) {
         if (rbit(&b)) {
-            o->num_ref_l0 = rue(&b) + 1;
-            if (B) o->num_ref_l1 = rue(&b) + 1;
+            o->num_ref_l0 = rue_max(&b, 31) + 1;
+            if (B) o->num_ref_l1 = rue_max(&b, 31) + 1;
         }
         if (o->num_ref_l0 > 32 || o->num_ref_l1 > 32) { free(d); return -1; }
         for (int l = 0; l < (B ? 2 : 1); l++) {

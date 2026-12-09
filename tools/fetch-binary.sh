@@ -6,12 +6,13 @@
 # against it (this catches a damaged or cut download; it does not prove who published the release, that is what
 # the HTTPS connection to GitHub is for). Releases made before 1.2.1 have no checksum: a warning is printed then.
 #
-# Usage: sudo tools/fetch-binary.sh [URL or file]     (default: the latest release)
+# Usage: sudo tools/fetch-binary.sh [--stage-only] [URL or file]     (default: the latest release)
 set -euo pipefail
 
 ASSET=sysdvr-lite-linux-arm64-debian13.tar.gz
+STAGE_ONLY=0
+if [ "${1:-}" = --stage-only ]; then STAGE_ONLY=1; shift; fi
 SRC="${1:-https://github.com/VLPLAY-Games/sysdvr-lite/releases/latest/download/$ASSET}"
-PREFIX=/usr/local
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -77,10 +78,14 @@ fi
 
 # Rename complete files atomically, including when a worker is still running.
 install -d /opt/sysdvr-dock-download
-for bin in frame-tap-video dock-waiting; do
+for bin in sysdvr-lite frame-tap-video dock-waiting; do
     install -m 755 "$tmp/$bin" "/opt/sysdvr-dock-download/$bin.new"
     mv -f "/opt/sysdvr-dock-download/$bin.new" "/opt/sysdvr-dock-download/$bin"
 done
-install -m 755 "$tmp/sysdvr-lite" "$PREFIX/bin/sysdvr-lite.new"
-mv -f "$PREFIX/bin/sysdvr-lite.new" "$PREFIX/bin/sysdvr-lite"
-"$PREFIX/bin/sysdvr-lite" --version | head -1 || die "the installed binary does not start"
+# Caller-generated options must never survive into a later download.
+rm -f /opt/sysdvr-dock-download/sysdvr-lite.defaults
+/opt/sysdvr-dock-download/sysdvr-lite --version | head -1 || die "the staged binary does not start"
+if [ "$STAGE_ONLY" -eq 0 ]; then
+    HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    sh "$HERE/dock/deploy.sh" /opt/sysdvr-dock-download preserve
+fi

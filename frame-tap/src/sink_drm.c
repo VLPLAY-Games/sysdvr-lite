@@ -1,6 +1,7 @@
 /* Separate Frame Tap adaptation of sysdvr-lite v1.3.1 sink_drm.c. */
 #define _GNU_SOURCE
 #include "sink.h"
+#include "dock_notify.h"
 #include "sink_nv12.h"
 #include <stdatomic.h>
 static atomic_int direct_test_xor;
@@ -57,12 +58,13 @@ typedef struct {
     int gone;                    /* the display is switched off or unplugged: nothing is drawn */
     uint64_t audio_check_ns;
     uint32_t audio_blob;
-    int audio_support;
+    int audio_support, edid_available;
     hdmi_warning_timer audio_warning;
     uint64_t check_ns;           /* last time the connector was looked at */
     dbuf buf[2];
     int back, flip_pending, first;
     nv12_scanout *direct; int direct_tried;
+    int diagnostic_mode;
     uint64_t inflight_ready; double work_sum,work_samples[150];
     uint64_t inflight_recv;      /* arrival time of the frame in the pending flip */
     double lat_sum, lat_max, lat_samples[150]; unsigned lat_n;
@@ -197,12 +199,12 @@ static uint64_t now_ns(void)
 /* Read the EDID attached to this exact DRM connector; no forced probes or modesets. */
 static void check_hdmi_audio(drm *d, const drmModeConnector *c, int force)
 {
-    if (!hdmi_audio_enabled()) return;
     uint64_t now = now_ns();
     if (!force && now - d->audio_check_ns < 1000000000ull) return;
     d->audio_check_ns = now;
     hdmi_audio_support support = HDMI_AUDIO_UNKNOWN;
     uint32_t blob_id = 0;
+    int edid_available=0;
     if (c && c->connection == DRM_MODE_CONNECTED) {
         for (int i = 0; i < c->count_props; i++) {
             drmModePropertyRes *prop = drmModeGetProperty(d->fd, c->props[i]);
@@ -213,12 +215,14 @@ static void check_hdmi_audio(drm *d, const drmModeConnector *c, int force)
             blob_id = (uint32_t)c->prop_values[i];
             drmModePropertyBlobRes *blob = blob_id ? drmModeGetPropertyBlob(d->fd, blob_id) : NULL;
             if (blob) {
+                edid_available=hdmi_edid_available(blob->data,blob->length);
                 support = hdmi_audio_parse_edid(blob->data, blob->length);
                 drmModeFreePropertyBlob(blob);
             }
             break;
         }
     }
+    if(d->edid_available!=edid_available){d->edid_available=edid_available;d->waiting_valid=0;}
     if (d->audio_blob != blob_id) {
         d->waiting_valid = 0;
         d->audio_blob = blob_id;
@@ -526,6 +530,37 @@ static void warmup(sink *s)
     pthread_mutex_unlock(&d->lock);
 }
 
+/* 0=unknown, 1=GPU, 2=successful NV12 commit. Requested mode is not proof. */
+static void diagnostic_video_mode(drm *d,int mode)
+{
+    if(d->diagnostic_mode==mode)return;
+    d->diagnostic_mode=mode;
+    fprintf(stderr,"diagnostic video mode: %s\n",mode==2?"NV12":"GPU");
+    d->lat_n=0;d->work_sum=d->lat_sum=d->lat_max=0;
+    d->cadence_prev=0;d->cadence_sum=d->cadence_max=0;
+    d->cadence_n=d->cadence_long=0;
+}
+
+static int gpu_present(drm *d,dbuf *b,const frame *f)
+{
+    if (d->first) {
+        if (set_mode(d, b)) { perror("drm: modeset"); d->video_error=1; return -1; }
+        status_led_frame();
+        d->first = 0;
+    } else {
+        wait_flip(d);
+        d->inflight_recv = f->recv_ns;
+        d->inflight_ready=now_ns();
+        if (!drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) {
+            d->flip_pending = 1;
+            status_led_frame();
+        } else { perror("drm: page flip"); d->video_error=1; return -1; }
+    }
+    diagnostic_video_mode(d,1);
+    d->back ^= 1;
+    return 0;
+}
+
 static void show_locked(sink *s, const frame *f)
 {
     drm *d = s->priv;
@@ -534,24 +569,21 @@ static void show_locked(sink *s, const frame *f)
     wait_flip(d);
     const char *direct_mode=getenv("SFT_DIRECT_NV12");
     int direct_enabled=(direct_mode && !strcmp(direct_mode,"1")) ^ atomic_load_explicit(&direct_test_xor,memory_order_relaxed);
-    static int diagnostic_mode=-1;
-    if(diagnostic_mode!=direct_enabled) {
-        diagnostic_mode=direct_enabled;
-        fprintf(stderr,"diagnostic video mode: %s\n",direct_enabled?"NV12":"GPU");
-        d->lat_n=0;d->work_sum=d->lat_sum=d->lat_max=0;
-        d->cadence_prev=0;d->cadence_sum=d->cadence_max=0;
-        d->cadence_n=d->cadence_long=0;
-    }
     if(!d->direct_tried && direct_enabled) {
         d->direct_tried=1;
         d->direct=nv12_scanout_new(d->fd,d->crtc,d->mode.hdisplay,d->mode.vdisplay);
     }
     hdmi_warning direct_warning=hdmi_audio_warning();
     if(d->direct && direct_enabled && !hdmi_audio_overlay_visible(&d->audio_warning,direct_warning,now_ns())) {
-        if(d->first){if(set_mode(d,&d->buf[d->back])){d->video_error=1;return;}d->first=0;wait_flip(d);}
+        if(d->first){
+            if(set_mode(d,&d->buf[d->back])){d->video_error=1;return;}
+            d->first=0;wait_flip(d);
+            d->back^=1; /* Primary background is still scanned below the overlay. */
+        }
         uint64_t tick=0;
         d->inflight_ready=now_ns();
         if(!nv12_scanout_show(d->direct,f,&tick)) {
+            diagnostic_video_mode(d,2);
             d->inflight_ready=nv12_scanout_submit_ns(d->direct);
             d->inflight_recv=f->recv_ns;
             if(tick)on_flip(d->fd,0,(unsigned)(tick/1000000000ull),(unsigned)(tick%1000000000ull/1000),d);
@@ -590,19 +622,7 @@ drawn:;
           FILE *fp = fopen(dump, "wb");
           if (fp) { for (int y = 0; y < d->mode.vdisplay; y++) fwrite(b->map + (size_t)y * b->pitch, 4, d->mode.hdisplay, fp); fclose(fp); }
       } }
-    if (d->first) {
-        if (!set_mode(d, b)) status_led_frame();
-        d->first = 0;
-    } else {
-        wait_flip(d);
-        d->inflight_recv = f->recv_ns;
-        d->inflight_ready=now_ns();
-        if (!drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) {
-            d->flip_pending = 1;
-            status_led_frame();
-        }
-    }
-    d->back ^= 1;
+    if(gpu_present(d,b,f))return;
     double e = now_ms();
     t_cp += tb - a; t_cv += c - tb; t_fl += e - c;
     if (getenv("SYSDVR_PROF") && ++n == 60) { fprintf(stderr, "drm avg ms: copy %.2f convert %.2f flip %.2f\n", t_cp / 60, t_cv / 60, t_fl / 60); n = 0; t_cp = t_cv = t_fl = 0; }
@@ -748,18 +768,32 @@ static void notice(sink *s, const notice_text *t, int count)
             FILE *fp = fopen(path, "wb");
             if (fp) { for (int yy = 0; yy < H; yy++) fwrite(b->map + (size_t)yy * b->pitch, 4, W, fp); fclose(fp); }
         }
-        if (d->first) { set_mode(d, b); d->first = 0; }
+        if (d->first) { if(set_mode(d,b)){d->video_error=1;goto notice_out;} d->first = 0; }
         else {
             wait_flip(d);
             d->inflight_recv = 0;
-            if (!drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) d->flip_pending = 1;
+            if (drmModePageFlip(d->fd,d->crtc,b->fb,DRM_MODE_PAGE_FLIP_EVENT,d)){d->video_error=1;goto notice_out;}
+            d->flip_pending=1;
         }
         d->back ^= 1;
     }
+notice_out:
     pthread_mutex_unlock(&d->lock);
 }
 
 /* No render loop: a static framebuffer is scanned out by the display controller. */
+static double refresh_hz(const drmModeModeInfo *mode)
+{
+    double hz=mode->vrefresh;
+    if(mode->clock && mode->htotal && mode->vtotal) {
+        hz=(double)mode->clock*1000.0/((double)mode->htotal*mode->vtotal);
+        if(mode->flags&DRM_MODE_FLAG_INTERLACE)hz*=2;
+        if(mode->flags&DRM_MODE_FLAG_DBLSCAN)hz/=2;
+        if(mode->vscan>1)hz/=mode->vscan;
+    }
+    return hz;
+}
+
 static void waiting_screen(sink *s, const char *decoder, const char *audio, int game_missing)
 {
     drm *d = s->priv;
@@ -777,15 +811,23 @@ static void waiting_screen(sink *s, const char *decoder, const char *audio, int 
 #ifdef HAVE_GL
     gpu = d->gl_ok;
 #endif
+    const char *direct_mode=getenv("SFT_DIRECT_NV12");
+    int nv12=((direct_mode && !strcmp(direct_mode,"1")) ^
+              atomic_load_explicit(&direct_test_xor,memory_order_relaxed)) &&
+             (!d->direct_tried || d->direct != NULL);
     waiting_screen_draw(b->map, d->mode.hdisplay, d->mode.vdisplay, b->pitch,
-                        decoder, audio, gpu, game_missing, warning, SYSDVR_VERSION);
-    if (d->first) { if (set_mode(d, b)) goto out; d->first = 0; }
+                        decoder, audio, gpu, nv12, game_missing, refresh_hz(&d->mode),d->edid_available,
+                        warning, SYSDVR_VERSION);
+    if (d->first) { if (set_mode(d, b)) {d->video_error=1;goto out;} d->first = 0; }
     else {
         d->inflight_recv = 0;
-        if (drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) goto out;
+        if (drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) {d->video_error=1;goto out;}
         d->flip_pending = 1;
     }
     d->back ^= 1;
+    wait_flip(d);
+    if(d->video_error)goto out;
+    dock_notify_ready();
     d->waiting_valid = 1;
     d->waiting_game = game_missing; d->waiting_warning = warning;
     snprintf(d->waiting_decoder, sizeof d->waiting_decoder, "%s", decoder);

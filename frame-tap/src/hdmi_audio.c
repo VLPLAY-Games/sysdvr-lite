@@ -11,13 +11,20 @@ static int checksum_ok(const uint8_t *p)
     return !(sum & 255);
 }
 
-hdmi_audio_support hdmi_audio_parse_edid(const uint8_t *data, size_t size)
+int hdmi_edid_available(const uint8_t *data, size_t size)
 {
     static const uint8_t header[] = { 0, 255, 255, 255, 255, 255, 255, 0 };
-    if (!data || size < 128 || memcmp(data, header, sizeof header) || !checksum_ok(data))
-        return HDMI_AUDIO_UNKNOWN;
-    size_t blocks = (size_t)data[126] + 1;
-    if (blocks > size / 128) return HDMI_AUDIO_UNKNOWN;
+    if (!data || size < 128 || memcmp(data, header, sizeof header)) return 0;
+    size_t blocks=(size_t)data[126]+1;
+    if(blocks>size/128)return 0;
+    for(size_t i=0;i<blocks;i++)if(!checksum_ok(data+i*128))return 0;
+    return 1;
+}
+
+hdmi_audio_support hdmi_audio_parse_edid(const uint8_t *data, size_t size)
+{
+    if(!hdmi_edid_available(data,size))return HDMI_AUDIO_UNKNOWN;
+    size_t blocks=(size_t)data[126]+1;
     int supported = 0, uncertain = 0;
     for (size_t i = 1; i < blocks; i++) {
         const uint8_t *p = data + i * 128;

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.1 (unreleased)
+
+- Simplify the common waiting screen by removing the redundant automatic-source footer text. Move the version to the bottom-right corner, show the active HDMI resolution/refresh below the audio device, and add a red third status row when EDID is missing or invalid.
+- Show `Hardware video decoding + NV12` (and its Russian translation) when direct NV12 mode is selected; retain the normal label after a scanout initialization failure. Load the saved renderer setting in the idle service too.
+- Keep scanout buffer ownership unchanged on failed GPU modesets/page flips and let the receiver recover instead of writing into the front buffer.
+- Validate H.264 parameter IDs, Exp-Golomb control ranges, frame-number/POC shifts and supported geometry before narrowing kernel fields.
+- Use nonblocking Cedrus dequeues; abort failed/timed-out media requests before dequeue and check OUTPUT/request completion errors.
+- Recover missing HDMI audio independently of video, discard the stale PCM generation and fade reopened output without adding samples.
+- Stage the frozen SysDVR backend, both dock clients, service options and units together; roll them all back if deployment fails. Require a ready, stable display worker rather than just a running source manager.
+- Log the renderer that successfully submitted a frame, including GPU fallback after a rejected NV12 commit.
+- No changes to console binaries, kernel, queue capacities or latency targets; live Switch playback still needs validation.
+
 ## 2.1.0 (2026-12-08)
 
 ### Video and deployment

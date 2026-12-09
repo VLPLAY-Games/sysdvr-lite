@@ -59,6 +59,7 @@ static int ensure_open(aud *a)
         fprintf(stderr, "audio: %s opened\n", a->dev);
         hdmi_audio_set_output(1);
         a->complained = 0;
+        a->recovery_fade = 0;
         return 0;
     }
     hdmi_audio_set_output(0);
@@ -129,7 +130,7 @@ int audio_restart(void *h)
 {
     aud *a=h;
     if(ensure_open(a))return -1;
-    if(snd_pcm_drop(a->pcm)<0 || snd_pcm_prepare(a->pcm)<0)return -1;
+    if(snd_pcm_drop(a->pcm)<0 || snd_pcm_prepare(a->pcm)<0){dev_close(a);return -1;}
     a->recovery_fade=SFT_FADE_FRAMES;
     return 0;
 }

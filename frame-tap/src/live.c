@@ -74,6 +74,7 @@ static void *video_thread(void *ctx) {
     s->dec=decoder_v4l2_new(&opts);
     if(!s->screen || !s->dec || !s->screen->video_ready(s->screen)) { atomic_store(&s->failed,1); atomic_store(&s->stop,1); }
     if(s->dec){s->dec->cb=decoded;s->dec->cb_ctx=s;}
+    if(!atomic_load(&s->failed))dock_notify_ready();
     pthread_mutex_lock(&s->lock); s->initialized=1; pthread_cond_broadcast(&s->changed); pthread_mutex_unlock(&s->lock);
     double startup=now();
     int ready=0,have_last=0,waiting=0; uint32_t last_sequence=0; unsigned w=0,h=0;
@@ -177,14 +178,21 @@ static void *audio_thread(void *ctx) {
         audio_submission submission={s,s->pending.generation};
         s->audio_write_start=now();
         pthread_mutex_unlock(&s->audio_lock);
+        int submitted=0;
         if(playback_generation!=submission.generation) {
-            if(audio_restart(out)<0){atomic_store(&s->failed,1);atomic_store(&s->stop,1);break;}
+            if(audio_restart(out)<0)submitted=-1;
             playback_generation=submission.generation;fade_position=0;
         }
         sft_pcm_fade_in(work,bytes,&fade_position);
-        int submitted=audio_submit(out,work,bytes,pcm_accepted,&submission);
-        if(submitted==-1){atomic_store(&s->failed,1);atomic_store(&s->stop,1);}
+        if(!submitted)submitted=audio_submit(out,work,bytes,pcm_accepted,&submission);
         pthread_mutex_lock(&s->audio_lock);
+        if(submitted==-1 && submission.generation==s->pending.generation) {
+            /* Lost output invalidates queued PCM, never the video session.
+             * A newer source generation belongs to the reader; leave it intact. */
+            s->stale_audio_bytes+=s->pending.bytes;
+            sft_pcm_reanchor(&s->pending);sft_pcm_fifo_clear(&s->audio_fifo);
+            s->audio_reanchors++;fade_position=0;
+        }
         s->last_audio_write_ms=(now()-s->audio_write_start)*1000;
         if(s->last_audio_write_ms>s->max_audio_write_ms)s->max_audio_write_ms=s->last_audio_write_ms;
         s->audio_write_start=0;

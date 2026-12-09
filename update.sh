@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates both sysdvr-lite 2.1.0 backends and their coordinator:
+# Updates both sysdvr-lite 2.1.1 backends and their coordinator:
 # pulls the latest code, installs any build package that is missing (for example if you removed it),
 # rebuilds, installs the new binary and restarts the service.
 # It does not touch the CMA setting or your service options (decoder, audio device), which live in
@@ -21,7 +21,6 @@ KERNEL_BUNDLE=""
 UPDATE_OPTIONS=0
 PULL=1
 FORCE_BUILD=0
-PREFIX=/usr/local
 UNIT=sysdvr-lite.service
 
 while [ $# -gt 0 ]; do
@@ -101,7 +100,7 @@ BINARY=0
 # read after the pull: the new version may need more packages
 if [ "$BINARY" -eq 1 ]; then
     step "Installing the prebuilt binary"
-    "$HERE/tools/fetch-binary.sh"
+    "$HERE/tools/fetch-binary.sh" --stage-only
 else
 step "Checking the build packages"
 [ -f "$HERE/packages.txt" ] || die "$HERE/packages.txt not found after the pull"
@@ -112,21 +111,6 @@ ensure_packages "${PACKAGES[@]}"
 step "Building"
 cmake -S "$HERE" -B "$HERE/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build "$HERE/build"
-
-step "Installing"
-cmake --install "$HERE/build" --prefix "$PREFIX"
-fi
-OPTS_FILE=/etc/default/sysdvr-lite
-UNIT_DST="/etc/systemd/system/$UNIT"
-if [ ! -f "$OPTS_FILE" ]; then       # installed before the options file existed: keep the options of the old unit
-    OPTS="$(sed -n 's#^ExecStart=[^ ]*sysdvr-lite[[:space:]]*##p' "$UNIT_DST" | head -1)"
-    [ -n "$OPTS" ] || OPTS="--decoder v4l2 --drm --audio-device plughw:CARD=HDMI,DEV=0"
-    printf '# Options of the sysdvr-lite service (all options: sysdvr-lite --help).\n# After editing: sudo systemctl restart sysdvr-lite\nSYSDVR_OPTS="%s"\n' "$OPTS" > "$OPTS_FILE"
-    echo "service options moved to $OPTS_FILE: $OPTS"
-fi
-if ! cmp -s "$HERE/tools/$UNIT" "$UNIT_DST"; then
-    install -m 644 "$HERE/tools/$UNIT" "$UNIT_DST"
-    echo "service unit updated"
 fi
 if [ "$BINARY" -eq 1 ]; then
     DOCK_BUILD=/opt/sysdvr-dock-download
@@ -136,6 +120,17 @@ else
     cmake -S "$HERE/dock" -B "$DOCK_BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build "$DOCK_BUILD" --parallel 2
     ctest --test-dir "$DOCK_BUILD" --output-on-failure
+fi
+# No live installation files are changed until both clients build and test.
+if [ "$BINARY" -eq 0 ]; then install -m 755 "$HERE/build/sysdvr-lite" "$DOCK_BUILD/sysdvr-lite"; fi
+OPTS_FILE="$DOCK_BUILD/sysdvr-lite.defaults"
+UNIT_DST="/etc/systemd/system/$UNIT"
+if [ -f /etc/default/sysdvr-lite ]; then
+    cp /etc/default/sysdvr-lite "$OPTS_FILE"
+else
+    OPTS="$(sed -n 's#^ExecStart=[^ ]*sysdvr-lite[[:space:]]*##p' "$UNIT_DST" | head -1)"
+    [ -n "$OPTS" ] || OPTS="--decoder v4l2 --drm --audio-device plughw:CARD=HDMI,DEV=0"
+    printf 'SYSDVR_OPTS="%s"\n' "$OPTS" > "$OPTS_FILE"
 fi
 step "Installing automatic USB source selection"
 sh "$HERE/dock/deploy.sh" "$DOCK_BUILD" "$DOCK_VIDEO_MODE"
