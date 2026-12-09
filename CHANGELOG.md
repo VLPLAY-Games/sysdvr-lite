@@ -2,6 +2,8 @@
 
 ## 2.1.1 (unreleased)
 
+- Candidate withdrawn from the live board after severe 720p60 menu-transition flicker in the new ingress/IDR recovery path; pre-ingress executable restored and owner confirmed flicker disappeared. See `docs/VALIDATION-2.1.1.md`.
+
 - Simplify the common waiting screen by removing the redundant automatic-source footer text. Move the version to the bottom-right corner, show the active HDMI resolution/refresh below the audio device, and add a red third status row when EDID is missing or invalid.
 - Show `Hardware video decoding + NV12` (and its Russian translation) when direct NV12 mode is selected; retain the normal label after a scanout initialization failure. Load the saved renderer setting in the idle service too.
 - Keep scanout buffer ownership unchanged on failed GPU modesets/page flips and let the receiver recover instead of writing into the front buffer.

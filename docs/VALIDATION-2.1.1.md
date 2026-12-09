@@ -1,5 +1,7 @@
 # Orange Pi 2.1.1 reliability candidate — 2026-12-09
 
+**Live regression: this candidate was withdrawn from the board after severe menu flicker. See the rollback section at the end.**
+
 This candidate implements audit items 1–10 on `fix/2.1.1-waiting-screen`, alongside the previously prepared waiting-screen changes. It is not a published release.
 
 ## Changes
@@ -293,3 +295,42 @@ Evidence is saved locally in `project-notes/opi-nv12-cache-2026-12-09/`:
 `steady-two-minute-summary.json`, `final-minute-summary.json`, `gpu-phase-summary.json`,
 raw stage traces, timestamped logs, DRM framebuffer snapshots, fd lists and
 process memory snapshots. No controller-to-photon or acoustic latency was measured.
+
+
+## Menu flicker regression and live rollback
+
+After the live game validation, the owner exited to the console main menu and
+reported severe flickering. The same PID 18925 was still running (no service
+crash/restart). Logs showed a switch from 1920x1080 gameplay to 1280x720 menu
+video at approximately 60 FPS, followed by repeated `video session` and Cedrus
+allocation messages, often at IDRs only three sequence numbers apart. Ingress
+counters reached 173 overflow events, 166 dropped dependent pictures and seven
+pending pictures replaced by IDR. Eventually the trace also showed steady
+720p60 periods; that does not excuse the severe transition failure.
+
+The observed mechanism is a recovery feedback loop: full-queue handling drops
+a reference-dependent picture and requests IDR; the worker then tears down the
+sink/decoder on a sequence gap, and initialization can itself fill the short
+queue again. This is evidence against accepting the nonblocking ingress change
+as validated for menu/game lifecycle transitions. Earlier synthetic tests proved
+memory safety/audio parsing during overflow, not that repeated recovery converges
+under real 60 FPS traffic. The menu regression was missed by the game-only runs.
+
+For immediate recovery, the executable saved before the ingress changes was
+restored from `/opt/sysdvr-211-ingress/previous-frame-tap-video`, checksum
+`d7566d665028d7f6a907d1c1a965277f2245bfd3712bd72228d1f2bdd9c816fa`.
+This keeps the earlier reliability/UI fixes but temporarily removes stage timing,
+nonblocking ingress, NV12 caching and lazy GPU initialization from the running
+client. Saved NV12 preference, kernel and service configuration are unchanged.
+The newly optimized executable and full failure journal were preserved in
+`/opt/sysdvr-211-nv12-cache/` for reproduction.
+
+The restarted stable worker became PID 22953 after two startup retries. The owner
+retested the main menu and explicitly confirmed **the flicker disappeared**.
+The board is left on this rollback, not on the optimized candidate. Local failure
+evidence is `project-notes/opi-nv12-cache-2026-12-09/menu-flicker.log`.
+A future fix must test repeated 1080p30 game ↔ 720p60 menu transitions and bounded
+recovery without a decoder-teardown loop. No extra queue capacity or buffering
+has been introduced as a workaround. Cache/lazy GPU should be revalidated only
+with a stable recovery policy; they are not independently established as the
+cause of this observed loop.
