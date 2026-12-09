@@ -2,17 +2,16 @@
 
 This is a separate experimental board port with selected receiver fixes from
 2.1.0. It retains the Pi's stateful firmware decoder, small USB reads and
-Pi-specific frame scheduling. Orange Pi kernel / direct NV12 changes are not
-installed on a Raspberry Pi.
+Pi-specific frame scheduling. It uses the standard Raspberry Pi kernel and GPU conversion.
 
 ## Hardware and limits
 
 | Item | Zero 2 W / consequences for this dock |
 | --- | --- |
-| SoC | BCM2710A1 in RP3A0, four Cortex-A53 cores at 1 GHz; less CPU headroom than OPi H618 |
-| RAM | 512 MB LPDDR2 shared with firmware/GPU; OPi RSS alone cannot establish the memory margin |
+| SoC | BCM2710A1 in RP3A0, four Cortex-A53 cores at 1 GHz |
+| RAM | 512 MB LPDDR2 shared with firmware/GPU; measure memory headroom on this board |
 | Decoder | Hardware H.264 / MPEG-4 decode specified at 1080p30; H.265 is not the target |
-| Graphics | VideoCore IV, OpenGL ES 2.0; vc4 KMS / Mesa, not Panfrost / Cedrus |
+| Graphics | VideoCore IV, OpenGL ES 2.0; vc4 KMS / Mesa |
 | HDMI | One mini-HDMI, video + audio up to 1080p60 output; display refresh is different from decode FPS |
 | USB | One USB 2.0 OTG data port, separate micro-USB power input; requires **host OTG adapter**, not a gadget cable/setup |
 | Power | Manufacturer specifies 5 V / 2.5 A input; Switch charging is not implemented/guaranteed by this port |
@@ -23,14 +22,14 @@ installed on a Raspberry Pi.
 Initial test targets: **720p30 and 1080p30**. 720p60 (including our HOME60 mode)
 is an **unvalidated target**, not promised by the 1080p30 product specification.
 1080p60 streaming is outside this port's target. Do not infer latency from pixels
-per second or compare measured OPi latency directly with this experimental port without a controlled comparison.
+per second; comparisons require controlled measurements.
 
 ## Implementation
 
 - Native **stateful V4L2 M2M** H.264 backend, normally `bcm2835-codec` at
   `/dev/video10`; auto-discovery verifies driver, streaming/M2M capabilities and
   H.264 compressed OUTPUT support so an encoder/ISP/webcam is not selected.
-- Whole Annex-B access units go to firmware; no Cedrus media-request controls.
+- Whole Annex-B access units go to the stateful firmware decoder.
 - Negotiates single-memory-plane **linear NV12**, MMAP queues, exports CAPTURE
   buffers as DMA-BUF. Existing EGL/GLES conversion and DRM presentation are reused.
   This is hardware decode + GPU conversion, **not direct YUV-plane scanout**.
@@ -42,12 +41,11 @@ per second or compare measured OPi latency directly with this experimental port 
 - Frame Tap's existing IDR/geometry restart, audio pipeline, USB transport,
   source manager, waiting screens and language setting are reused.
 - SysDVR builds separately against its original frame ABI with the Pi backend;
-  its original source files, console module and OPi build inputs remain unchanged.
+  its original source files and console module remain unchanged.
   No FFmpeg software fallback is silently selected.
 - HDMI DRM and ALSA names are resolved at boot, including KMS on `card1` and
-  `vc4hdmi` rather than assuming OPi `card0` / ALSA `HDMI`.
-- The Pi ACT LED is left to the OS for now (`SYSDVR_LED_PATH=none`), rather than
-  applying OPi `green:status` paths. OPi defaults are unchanged.
+  `vc4hdmi` rather than assuming fixed device names.
+- The Pi ACT LED is left to the OS (`SYSDVR_LED_PATH=none`).
 
 Only the progressive, 8-bit H.264 streams used by these console clients are the
 intended input. The small shared SPS parser has the existing stream restrictions;
@@ -83,7 +81,7 @@ sudo bash install-rpi.sh --language en
 sudo bash install-rpi.sh --update --offline
 ```
 
-No OPi release binaries are downloaded. Only missing Debian packages are installed;
+The Pi clients are built from source. Only missing Debian packages are installed;
 if dependencies are already present, apt does not contact the mirrors. Source
 builds use one job by default. A bad system clock with future source timestamps
 is rejected before the build instead of looping in CMake. Fix the clock using
@@ -113,7 +111,7 @@ for the **next boot**; it does not start it against unapplied boot settings.
 The HDMI login terminal (`getty@tty1`) is disabled and masked: otherwise its late
 startup can reset graphics mode and replace the waiting screen with a console.
 Administration remains available over SSH. The fallback screen supports the
-Pi's RGB565 fbdev format as well as the OPi's 32-bit format.
+Pi's RGB565 fbdev format and 32-bit framebuffers.
 
 `gpu_mem=128` is the initial firmware budget; **CMA=128 MiB is a separate Linux
 contiguous allocation pool**. These are not the same pool. Neither value proves
@@ -121,7 +119,7 @@ that 1080p30 has sufficient margin. Measure `MemAvailable`, CMA, firmware memory
 GPU conversion and throttling together. Prefer a Lite image; a desktop and
 background services consume that limited budget. No swap configuration is changed.
 
-Use the same console-side USB module as the OPi dock. Only **one** of SysDVR or
+Use a compatible console-side USB streaming module. Only **one** of SysDVR or
 Frame Tap may own the Switch USB interface. No new Switch-side patch is required
 for this board port; existing profiles remain available.
 
@@ -137,12 +135,12 @@ sudo platforms/rpi-zero-2w/update.sh --language ru
 journalctl -u sysdvr-rpi-devices -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-lite -f
 ```
 
-Do **not** use main's `install.sh`, main's updater, or OPi release binary archives.
+Use only the Pi installer and updater from this branch.
 The root updater refuses a Pi installation marker. The Pi updater deliberately
 does not pull `main` or download release binaries. `/run/sysdvr-rpi.env` contains
 boot-detected device settings and is loaded by all four units. The normal
 `/etc/default/sysdvr-lite` continues to contain the language setting. Device
-settings from the generated file take precedence over legacy OPi defaults.
+settings from the generated file take precedence over hard-coded defaults.
 
 Useful read-only checks on the future Pi:
 
@@ -158,7 +156,7 @@ vcgencmd get_throttled
 Rollback: stop/disable `sysdvr-dock.service`, remove the Pi service drop-ins and
 `sysdvr-rpi-devices.service`, restore the saved config.txt if appropriate for your
 setup, remove `/etc/modules-load.d/sysdvr-rpi.conf`, `/etc/sysdvr-rpi-zero-2w`,
-then daemon-reload and reboot. Do not install OPi binaries as a Pi rollback.
+then daemon-reload and reboot. Restore only a compatible Pi build.
 To restore the HDMI login terminal, run `sudo systemctl unmask getty@tty1.service`
 and `sudo systemctl enable --now getty@tty1.service` after stopping the dock.
 
@@ -176,11 +174,11 @@ firmware SOURCE_CHANGE requiring CAPTURE reallocation. A 100-AU local sample
 produced 98 decoded frames (the tail remained buffered) in about 0.88 seconds.
 Pi clients use 16 KiB USB reads: 256 KiB reads corrupted framing on this DWC2
 setup; a 10-second receive-only retest with 16 KiB reads completed without a
-parser error. The OPi read size remains unchanged. Pi presentation does not use
+parser error. Pi presentation does not use
 the synchronous decoder's queued-AU skip heuristic, which discarded most
 firmware-delayed pictures during the first live test.
 
-Latency is visibly higher than OPi and remains under investigation. CMA free
+Latency remains under investigation. CMA free
 fell to approximately 3 MiB in the 720p test despite normal RAM being available;
 **128 MiB CMA has not been shown sufficient for 1080p**. No undervoltage or
 throttling was reported during these initial checks. HOME60, sustained load,
@@ -189,7 +187,7 @@ audio stability and SysDVR have not passed hardware validation yet.
 A subsequent **temporary HDMI 720p60 output** test of the 720p30 game restored
 approximately 30 shown FPS, reduced GPU conversion from about 16 ms to 8–9 ms,
 and measured arrival-to-vblank window means of approximately 32–48 ms after
-startup (including spikes, not an end-to-end comparison with OPi). The tester
+startup (including spikes; not an end-to-end measurement). The tester
 reported improved responsiveness and normal sound. CMA free was about 42–45 MiB
 in that test. The 720p output override is a runtime experiment, not the default
 installer configuration and not validation of 1080p streaming.
@@ -257,8 +255,7 @@ inside this observation; cumulative ALSA underruns are not exposed until exit.
 - Smooth ALSA recovery with the existing in-place 5 ms fade; do not insert audio
   samples or enlarge the 50 ms ALSA buffer. Include the partial-write recovery test.
 - Add opt-in USB arrival-gap / pre-decode queue diagnostics with `SYSDVR_LATENCY=1`.
-- Do not transplant H618 kernel patches, Cedrus controls, direct plane scanout or
-  experimental parallel rendering. Pi hardware decode plus GPU conversion remains.
+- Keep the standard Pi kernel, synchronous presenter and hardware decode plus GPU conversion.
 
 ## Candidate validation — 2026-12-09
 
@@ -268,7 +265,7 @@ on host and Pi; the installer test includes first-install/update and rollback
 with fake systemd in a private tree. The live update preserved the saved language
 and boot settings and retained `/opt/sysdvr-rpi-backup.7l0txy`.
 
-The simplified version-only waiting-screen footer from the OPi 2.1.1 candidate
+The simplified version-only waiting-screen footer from the 2.1.1 candidate
 is included too. There is no direct-NV12 indicator on Pi: this port uses GPU
 conversion.
 
@@ -304,10 +301,10 @@ Still pending on hardware after the initial Frame Tap 720p30/1080p30 tests:
 2. HOME60, profile changes and HOME/dialog/Album/Controllers/MyPage transitions.
 3. Boot with HDMI absent and USB/HDMI unplug/replug, watchdog and recovery.
 4. Sustained audio/video runs with cumulative ALSA error counts and CMA/RAM margin.
-5. Further frame-pacing/latency optimization and controlled comparisons with OPi.
+5. Further frame-pacing/latency optimization and reproducible baselines.
 
 The observed stock-clock 1080p30 pipeline is usable for further testing, but is
-not a supported release target or a latency-equivalent replacement for OPi.
+not a supported release target with guaranteed latency.
 
 ## Primary sources checked 2026-12-04
 

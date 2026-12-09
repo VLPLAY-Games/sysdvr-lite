@@ -1,137 +1,80 @@
-# sysdvr-lite 2.1.0 — Raspberry Pi experimental
+# sysdvr-lite 2.1.0 — Raspberry Pi Zero 2 W (experimental)
 
-> **Experimental Raspberry Pi Zero 2 W branch:** use the separate [Pi port instructions](platforms/rpi-zero-2w/README.md). Frame Tap 720p30 and 1080p30 have been tested on hardware; latency and transition/stability work remain experimental. The standard installer and release binaries below target Orange Pi.
+[Русский](README.ru.md) · [Detailed Pi instructions and test history](platforms/rpi-zero-2w/README.md) · [Changelog](CHANGELOG.md)
 
-Quick Pi installation: `curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/feature/rpi-zero-2w/install-rpi.sh | sudo bash -s -- --language en`. Reboot after the first installation. [Details and offline updates](platforms/rpi-zero-2w/README.md#experimental-installation-on-the-pi).
+A USB-to-HDMI streaming dock for Nintendo Switch / Switch Lite on **Raspberry Pi Zero 2 W**. The Pi receives Frame Tap video/audio over USB, decodes H.264 in hardware and outputs through HDMI. No desktop or PC viewer is needed during use.
 
-**Pi branch status (2026-12-05):** hardware H.264 decoding, GPU conversion, HDMI
-video/audio and the waiting screen are working. The latest clean 1080p30 run
-sustained 29.96–30.02 FPS with no client restarts; complete latency windows
-averaged about **68 ms** from packet arrival to KMS vblank (maximum **101 ms**).
-These are dock-side measurements, not end-to-end latency. Pacing is improved but
-still uneven; SysDVR on Pi, reconnects, system transitions and long audio runs
-need further validation. See [Pi results and installation](platforms/rpi-zero-2w/README.md).
-The Orange Pi measurements later in this document do not describe Raspberry Pi.
+This branch is experimental. Frame Tap **720p30 and 1080p30** have been tested on hardware. The separate SysDVR backend is included, but its Pi hardware validation remains pending. The coordinator detects the connected protocol and runs one client at a time.
 
-[Русский](README.ru.md) · [Changelog](CHANGELOG.md)
+## Requirements
 
-A USB-to-HDMI streaming dock for Nintendo Switch / Switch Lite, built for the **Orange Pi Zero 2W (Allwinner H618)** with Armbian / Debian 13 arm64. No desktop, PC viewer or capture card is needed during use.
+- **Raspberry Pi Zero 2 W** and **Raspberry Pi OS Lite 64-bit**, with the Raspberry Pi kernel/firmware. The original Pi Zero and other boards, including CM0-based devices, are not validated by this installer.
+- A microSD card, stable 5 V power supply, mini-HDMI display connection and a **micro-USB OTG host adapter** for the Pi's USB data port. Use the separate power input to power the Pi.
+- A USB data cable to a Switch running compatible Atmosphère and a USB streaming module. The project has been checked on Switch firmware **22.5.0** only.
+- Internet for initial source/dependency downloads; subsequent local source updates can run offline when dependencies are installed.
 
-Version 2.0.0 adds **Switch Frame Tap** alongside the existing SysDVR 1.3.1 video/audio pipeline. The dock detects the connected USB protocol and runs one client at a time. The SysDVR decoder, audio processing, tests and Switch module are retained.
+Switch charging is not implemented or guaranteed. HDMI audio requires a compatible display/audio output.
 
-| | SysDVR | Frame Tap USB Dock |
-|---|---|---|
-| Game video | 720p30 | 720p30 / 720p60 / 1080p30 |
-| HOME / system windows | Waiting screen | Native 720p, capture cap 60 FPS |
-| Switch software | SysDVR; optional project screen-watchdog patch | Frame Tap v0.7.23; project USB-only module/app/overlay for all features |
-| Network streaming | Not used | Removed from the project's Switch build |
+## Install
 
-Frame Tap profiles are **capture limits**, not resolution or FPS overrides for a game. Native 1080p requires a game that renders 1080p, with Docked selected using ReverseNX-RT. The dock does not raise Switch clocks or change the game's rendering mode. HOME remains 720p. A game running at 30 FPS will not produce 60 unique game frames.
-
-Only one USB streaming module may own the Switch USB interface at boot: **enable either SysDVR or Frame Tap**, not both. The dock's automatic selection does not switch modules on the console.
-
-## Hardware and software
-
-- Orange Pi Zero 2W with Armbian / Debian 13 arm64, a working mainline Cedrus decoder and Panfrost GPU driver. Tested kernel: 6.18.
-- Stable power, an HDMI display and a USB data connection to the Switch. This is a streaming dock, not a replacement for Nintendo's charging / USB-PD dock hardware.
-- A Switch with compatible Atmosphère custom firmware. This project build has been tested **only on firmware 22.5.0**. Other firmware versions are unverified.
-- Default **CMA: 128 MiB**. The installer configures this; reboot if it changes. A measured 1080p30 run retained about 65 MiB free CMA.
-
-For the board enclosure I use [this Printables case](https://www.printables.com/model/650329-orange-pi-zero-2w-case) simply as a protective board cover. Numerous tests of our own models kept revealing shortcomings; those models are no longer included.
-
-## Install on the board
-
-From a checkout of this version:
+Run on the Pi:
 
 ```sh
-sudo ./install.sh --language en
+curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/feature/rpi-zero-2w/install-rpi.sh | sudo bash -s -- --language en
+sudo reboot
 ```
 
-The script installs dependencies, builds both backends, configures CMA, preserves existing audio options, and enables `sysdvr-dock.service`. The SysDVR unit remains installed but loses its independent boot startup; the coordinator starts it when a SysDVR console is detected. Frame Tap and waiting workers are started on demand.
+The installer checks the board and OS, downloads the Pi branch, installs only missing dependencies, builds with one job and runs its tests. First installation configures vc4 KMS, USB host mode, firmware GPU memory and a 128 MiB CMA pool. Reboot after the first installation.
 
-Install directly from `main`:
+Source files default to `/opt/sysdvr-lite-rpi`; use `--dir /absolute/path` to choose another directory. The dock starts automatically after boot. The HDMI login terminal is disabled so it cannot overwrite the waiting screen; administration remains available over SSH.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/main/install.sh | sudo bash -s -- --language en
-```
+The Pi uses the **bcm2835-codec hardware decoder plus GPU conversion**. Direct NV12 scanout is not enabled. Build/deployment failures retain a backup and attempt to restore installed files; this does not protect against power loss during writes.
 
-`--yes` accepts noninteractive installation. `--no-cma` leaves boot memory settings untouched. `--video-mode 1920x1080` can configure a boot HDMI mode if needed. Existing SysDVR-specific CLI options retain their previous meaning; Frame Tap currently uses hardware Cedrus + GPU conversion and the HDMI ALSA device `plughw:CARD=HDMI,DEV=0`.
+## Switch setup
 
-`--binary` uses the **complete 2.0.0 Debian 13 arm64 archive**, including both dock clients, attached to the release. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
+Use a compatible USB-mode Frame Tap installation; the project's [2.1.0 Switch package](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.1.0) is available separately. Updating the Pi does not replace Switch SD files.
 
-## Install on the Switch
+Enable **either Frame Tap or SysDVR**, not both: only one module may own the console's USB interface. For SysDVR, see the [console module instructions](switch-module/README.md); the Pi backend still needs independent hardware validation.
 
-For SysDVR, see the [console module instructions](switch-module/README.md).
-
-For Frame Tap, download **FrameTap-USB-Dock-2.0.0-Switch.zip** from [release 2.0.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.0.0). It includes the project's USB-only module/app/overlay and the Frame Tap v0.7.23 launcher/donor, built with all **19 project patches**. Its files are:
-
-```text
-atmosphere/contents/0100000000000C20/exefs.nsp
-atmosphere/contents/0100000000000C21/...
-switch/switch-frame-tap/switch-frame-tap.nro
-switch/.overlays/switch-frame-tap.ovl
-```
-
-Back up the existing module and config before replacing them, disable the competing USB module's `flags/boot2.flag`, and reboot Atmosphère. [Build and patch instructions](frame-tap/switch/README.md) and [profile/configuration details](frame-tap/switch/USB-ONLY-PROFILES.md) are included. Upstream stock v0.7.23 USB streaming is also supported; the project's profiles, improved HOME transitions and player-selection audio require the patched build.
-
-Select a game profile in the Frame Tap manager or the Tesla/Ultrahand overlay's **Stream profile** row. HOME uses a separate 60 FPS limit. “Screen off while streaming” keeps the console display off across HOME/game transitions and restores it after USB disconnect.
+Start with **720p30**, then try **1080p30**. These are capture limits, not game resolution/FPS overrides. The Pi does not overclock the console or change the game's rendering mode. **720p60, HOME60 and 1080p60 are not validated targets for this port.**
 
 ## Update and language
 
-From the installed source checkout:
+Rerun the installation command to download the latest Pi branch and update an existing installation. Ordinary updates preserve boot settings and restart the dock without requiring a reboot.
+
+From an existing checkout or a source archive transferred from a PC:
 
 ```sh
-sudo ./update.sh
-sudo ./update.sh --no-pull        # install this local checkout
-sudo ./update.sh --language ru    # settings only; no download or rebuild
-sudo ./update.sh --language en
+sudo bash install-rpi.sh --update --offline
+sudo bash install-rpi.sh --update --language ru
 ```
 
-Updates preserve CMA and `/etc/default/sysdvr-lite`, including the selected language. A binary installation keeps using complete release binaries; `--build` returns to source builds. Language-only changes restart the coordinator, never start a competing SysDVR worker alongside Frame Tap.
+`--offline` requires all build dependencies to be present. The local installer updates exactly that checkout; it does not fetch newer source. `--language en|ru` selects the interface language during installation/update.
 
-The board updater does not replace Switch SD files. Update the console package separately and reboot when its module changes.
+## Status and limits
 
-## Operation and troubleshooting
+- Hardware H.264 decoding, GPU conversion, HDMI video/audio, the waiting screen and automatic startup work on the tested Pi. The redundant automatic-source footer has been removed.
+- All **six CTest targets** passed on host and Pi on 2026-12-09. These include configuration, installer rollback, protocol, PCM queue, source manager and audio recovery checks.
+- After the latest reboot, 1080p30 service windows remained around **30 FPS**. This does not guarantee even frame presentation or low latency.
+- The earlier clean 2026-12-05 run averaged about **68 ms** from packet arrival to KMS vblank. A later run after builds/restarts averaged about **118 ms** across complete measurement windows and recorded **five ALSA underruns**. These are different runs, not a controlled comparison or end-to-end latency measurements.
+- Audio underruns, uneven frame pacing and intermittent SSH/Wi-Fi loss remain unresolved. CMA free fell below 1 MiB in a post-boot snapshot, so contiguous-memory headroom is a known limitation. No queue/audio buffer increase was made.
+- SysDVR on Pi, system transitions, reconnects and long audio/video sessions need more testing. Other hardware models are not validated.
 
-- Connect the console over USB; image and audio return automatically. USB / HDMI disconnection shows a static waiting screen. Workers recover through systemd/watchdogs.
-- Waiting text uses native-size antialiased English or Russian glyphs. The framebuffer is redrawn on state changes, not continuously.
-- HDMI EDID is checked for stereo LPCM audio support. A warning appears when support is absent/unknown or the output is unavailable. EDID support may mean speakers **or a headphone output**, not necessarily built-in speakers.
-- Slow green LED: waiting. Solid green: video. Fast green: CPU at least 80 °C, until it cools to at most 76 °C.
+See the [Pi validation record](platforms/rpi-zero-2w/README.md#candidate-validation--2026-12-09) for scope and remaining work.
+
+## Diagnostics and useful tests
 
 ```sh
-systemctl status sysdvr-dock sysdvr-dock-frametap sysdvr-dock-waiting sysdvr-lite
-journalctl -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-dock-waiting -u sysdvr-lite -f
-cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.0.0
-grep Cma /proc/meminfo
+systemctl status sysdvr-rpi-devices sysdvr-dock sysdvr-dock-frametap sysdvr-dock-waiting
+journalctl -b -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-dock-waiting -f
+cat /opt/sysdvr-dock-2.0.0/VERSION
+cat /run/sysdvr-rpi.env
+grep -E 'MemAvailable|CmaTotal|CmaFree' /proc/meminfo
+vcgencmd get_throttled
 ```
 
-The frozen SysDVR executable still reports `1.3.1` with `--version`; the overall dock version is in `/opt/sysdvr-dock-2.0.0/VERSION`.
+The historical service directory remains `/opt/sysdvr-dock-2.0.0`; its `VERSION` file identifies the installed build. DRM and HDMI audio devices are detected at boot. The Pi ACT LED is left under OS control. Logs may not survive reboot on systems without persistent journaling.
 
-Do not manually start display workers while the coordinator is active. To return to standalone SysDVR:
+For testing, report your board, OS/kernel, capture profile, picture/audio quality, stuttering, HOME ↔ game transitions and USB reconnect behavior. Do not start competing display workers manually while the coordinator is active.
 
-```sh
-sudo systemctl disable --now sysdvr-dock.service
-sudo systemctl enable --now sysdvr-lite.service
-```
-
-The Switch must also have SysDVR enabled for this rollback to stream. Existing readonly-root deployments must disable the overlay and reboot before updates; see [the helper](tools/readonly-root.sh).
-
-## Validation and limits
-
-The latest clean-module minute-long Witcher 3 test at **720p30** measured **19.07 ms average / 20.59 ms p95** from a complete video packet on the dock to KMS vblank, about **9.8% of one CPU core**, and at least **77.7 MiB free CMA**. It had no ALSA underruns, audio write errors, queue overflows, client restarts or audio reanchors within the measured minute. [Measurement details and scope](docs/AUDIO-VALIDATION.md).
-
-Earlier separate runs measured about 15.1 ms at 720p30 and 18.1 ms at 1080p30; the saved SysDVR baseline was 18.3 ms with a different HDMI mode. Different scenes, encoders and refresh phases make these descriptive results, not a controlled performance comparison. They exclude Switch capture/encoding, earlier USB transfer and monitor processing.
-
-Tested games: **The Witcher 3** (including loading narration) and **Persona 5 Royal, including the third semester**, with no problems observed in the owner's checks. AM DVR patches were disabled for the Witcher audio retest. USB/HDMI reconnect, watchdog recovery, boot startup, HOME60 ↔ game1080p30, screen-off and waiting handoffs were also tested.
-
-Known limits:
-
-- This project build has been tested **only on Switch firmware 22.5.0**.
-- Menu ↔ game transitions can briefly pause the picture and sound.
-- Ultrahand may appear on HDMI only after closing and opening it a second time after launching a game; later openings usually work normally.
-- Fast host-client restarts may need automatic retries to resynchronize. A fresh physical SysDVR auto-selection test in the combined manager remains deferred; its original runtime/tests are preserved.
-- These tests do not guarantee every title, system applet, audio layout or firmware. See [known issues](docs/KNOWN-ISSUES.md).
-
-[Architecture and services](dock/README.md) · [Frame Tap receiver](frame-tap/README.md) · [Legacy SysDVR reference](docs/legacy/README-1.3.1.md)
-
-GPL-2.0; see [LICENSE](LICENSE). Switch Frame Tap patches retain upstream license/notice requirements.
+GPL-2.0; see [LICENSE](LICENSE). Switch Frame Tap retains upstream license/notice requirements.
