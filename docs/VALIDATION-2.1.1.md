@@ -34,9 +34,9 @@ Queue capacities, the 50 ms ALSA buffer, normal frame scheduling, console binari
 
 The version is anchored to the bottom-right screen corner. The audio-device details now include the active HDMI resolution and refresh rate calculated from KMS timings (not stream FPS). Missing, truncated or checksum-invalid EDID adds a red third status row; valid EDID with unknown audio capabilities is kept separate. English/Russian 1080p and English 720p layouts were rendered and visually checked. The existing 13 host/native checks are repeated for the UI build.
 
-## Follow-up validation for items 9–10
+## Initial candidate validation for items 9–10
 
-Implemented in code; hardware playback and benefit measurements are still pending.
+At this stage hardware playback and benefit measurements were still pending; the later live run is recorded below.
 The running game is intentionally left on the previous ingress/timing process.
 The optimized executable is installed atomically for the next ordinary worker
 start. There is no live service restart or GPU/NV12 toggle for this follow-up.
@@ -199,3 +199,97 @@ ready for the next normal worker start. The old executable is backed up at
 `/opt/sysdvr-211-nv12-cache/previous-frame-tap-video`; build/tests and candidate
 sources are in that separate directory. Waiting executable, settings and kernel
 are unchanged. This installation is **not** a live validation of the optimizations.
+
+
+## Live NV12 cache / lazy GPU follow-up
+
+The owner authorized restarting the client during gameplay and subsequently
+confirmed that the picture and sound were normal, without a green edge or hang.
+The optimized binary was started as PID 18925 and matched the recorded
+`fa488221...` native checksum. NRestarts stayed at 2 throughout the observed run;
+no manager restart or kernel/settings change was required. A runtime-only trace
+override was removed after actual frame output; its environment remains in the
+current process until the next ordinary start. CSV tracing is bounded at 9000
+presentations and closes automatically.
+
+### Actual cache and GPU behavior
+
+Before GPU use, the journal reported deferred GPU initialization and actual NV12
+submission. There was no render-node fd. Two separated DRM debugfs snapshots
+showed the same three NV12 framebuffer IDs (54, 57, 58), rather than new IDs on
+every frame. The decoder owns eight capture allocations but this workload only
+needed three cached imports. Switching to GPU retired all NV12 framebuffers;
+switching back recreated the imports and resumed NV12 in the same process.
+This is actual hardware lifecycle evidence, in addition to the mocked failure
+and fd-reuse tests; it is not a forced live atomic-commit rejection test.
+
+RSS before the first GPU initialization was **6252 KiB (6.11 MiB)**; after GPU
+initialization **76840 KiB (75.04 MiB)**, a within-process increase of **68.93 MiB**.
+After returning to NV12, RSS was 76888 KiB: GPU resources intentionally remain
+ready for subsequent fallback. RSS is process resident memory, not total system
+or CMA/scanout memory. The lazy-start savings apply before the first GPU use.
+
+### First steady NV12 window
+
+An eight-second prefix was excluded from the first trace, then 120 seconds of
+vblank timestamps were selected (3590 presentations, first-to-last 119.966 s,
+29.917 presented FPS). No video session restart or compressed-queue overflow
+occurred in this selected window.
+
+| Metric | Mean | Global p95 |
+| --- | ---: | ---: |
+| USB-tail read completion → HDMI submission | 6.303 ms | 6.986 ms |
+| Decoder stage | 6.224 ms | 6.870 ms |
+| Renderer entry → HDMI submission | 0.010 ms | 0.022 ms |
+| USB-tail read completion → vblank | 17.818 ms | 20.513 ms |
+
+There were 23 display intervals above 42 ms: 17 were already above 42 ms between
+presented USB arrivals, five became long by submission, and one was long only
+between vblank marks. Two emergency audio-timeline reanchors reported input
+spans of 113.297 and 134.039 ms. No ALSA write error was recorded within this
+window. This is not a zero-audio-recovery result.
+
+Compared with the earlier changing-scene run, decode mean changed from 7.937 to
+6.224 ms, while renderer-entry-to-submission changed from 0.064 to 0.010 ms.
+These are different scenes and timing phases, not a controlled old/new A/B.
+The full approximately 1.86 ms processing difference must not be credited to
+framebuffer caching. The cache removes repeated import/AddFB/GEM-close work;
+it does not accelerate H.264 decoding.
+
+### GPU transition cost and final NV12 minute
+
+SIGUSR2 selected GPU for approximately 21 seconds, then selected NV12 again.
+GPU initialization and successful GPU/NV12 submissions were logged. The first
+GPU frame took **250.056 ms** from USB-tail completion to submission
+(**265.949 ms** to its reported vblank). During this transition ingress counters
+rose to six overflow events, three pictures dropped while waiting for IDR and
+three pending pictures replaced by IDR. One decoder session restart at IDR 4508
+followed. These counters describe related recovery activity and must not be
+summed as twelve lost frames. They remained unchanged after the transition.
+This is a real one-time latency cost of lazy initialization, not an enlarged
+steady-state buffer. The approximately 69 MiB saving is a tradeoff: warning
+overlays or NV12 fallback can encounter this first-use pause too.
+
+After returning to NV12 and excluding three seconds, a final 60-second selection
+contained 1798 presentations over 59.967 s:
+
+| Metric | Mean | Global p95 |
+| --- | ---: | ---: |
+| USB-tail completion → submission | 6.046 ms | 6.543 ms |
+| Decoder stage | 5.997 ms | 6.427 ms |
+| USB-tail completion → vblank | 13.629 ms | 15.270 ms |
+
+There were 36 intervals above 42 ms, with no logged decode/DRM failure, session
+restart, new video queue overflow, audio reanchor or ALSA write error inside the
+selected minute. However, at monotonic **11191.673 s**, about two seconds after
+that minute, an ALSA `-EPIPE` was logged. It belongs to the broader follow-up,
+not to the selected minute's zero-error counts. Another audio timeline reanchor
+occurred between the first measured window and the GPU transition. Rare audio
+recovery and imperfect cadence remain open; neither optimization claims to fix
+them. The current worker was left streaming in NV12 with GPU resources retained
+after the deliberate transition test, PID and restart count unchanged.
+
+Evidence is saved locally in `project-notes/opi-nv12-cache-2026-12-09/`:
+`steady-two-minute-summary.json`, `final-minute-summary.json`, `gpu-phase-summary.json`,
+raw stage traces, timestamped logs, DRM framebuffer snapshots, fd lists and
+process memory snapshots. No controller-to-photon or acoustic latency was measured.
