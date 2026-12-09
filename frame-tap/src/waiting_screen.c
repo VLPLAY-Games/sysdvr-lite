@@ -88,9 +88,7 @@ static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder
         text(p,W,H,stride,x,y+72*sc,instruction,SOFT,sc);
     }
     char footer[256];
-    snprintf(footer,sizeof footer,"sysdvr-lite %s  |  %s",version,
-             game_missing?(gpu?"Frame Tap | Cedrus + GPU":"Frame Tap | Waiting for video"):
-                          "SysDVR / Frame Tap | Automatic USB source");
+    snprintf(footer,sizeof footer,"sysdvr-lite %s",version);
     text(p,W,H,stride,left+24*sc,top+252*sc,footer,MUTED,sc);
     snprintf(footer,sizeof footer,"Audio device: %s",audio?audio:"off");
     text(p,W,H,stride,left+24*sc,top+284*sc,footer,MUTED,sc);

@@ -1,7 +1,8 @@
-# sysdvr-lite 2.0.0
+# sysdvr-lite 2.1.0 — Raspberry Pi experimental
 
 > **Экспериментальная ветка Raspberry Pi Zero 2 W:** отдельные [инструкция и ограничения порта](platforms/rpi-zero-2w/README.md). Frame Tap 720p30 и 1080p30 уже проверены на плате; оптимизация задержки и проверки переходов/стабильности продолжаются. Обычный установщик и релизные бинарники ниже предназначены для Orange Pi.
 
+Простая установка на Pi: `curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/feature/rpi-zero-2w/install-rpi.sh | sudo bash -s -- --language ru`. После первой установки перезагрузите плату. [Подробности и обновление без интернета](platforms/rpi-zero-2w/README.md#experimental-installation-on-the-pi).
 
 **Состояние порта Pi на 05.12.2026:** работают аппаратный H.264-декодер,
 преобразование на GPU, изображение и звук по HDMI, экран ожидания. Чистый замер

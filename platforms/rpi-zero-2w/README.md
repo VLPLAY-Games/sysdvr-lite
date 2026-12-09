@@ -1,9 +1,9 @@
 # Raspberry Pi Zero 2 W port — experimental, hardware validation in progress
 
-This branch adds a **separate board port**, not a supported 2.0.0 release target.
-It starts from sysdvr-lite `0466012` (2.0.0 plus MyPage/size-restart fixes).
-The separate Frame Tap 0.7.26 / PR #125 work remains in its existing worktree;
-this port does not install or depend on that migration.
+This is a separate experimental board port with selected receiver fixes from
+2.1.0. It retains the Pi's stateful firmware decoder, small USB reads and
+Pi-specific frame scheduling. Orange Pi kernel / direct NV12 changes are not
+installed on a Raspberry Pi.
 
 ## Hardware and limits
 
@@ -62,12 +62,36 @@ providing `bcm2835-codec`, vc4 KMS, Mesa EGL/GLES/GBM and HDMI ALSA. No desktop
 compositor should own DRM. A generic Debian/mainline-only image is not a verified
 substitute. The original 32-bit Pi Zero is not supported by this recipe.
 
-From a checkout of `feature/rpi-zero-2w`:
+One-command source installation (no Git required):
 
 ```sh
-sudo platforms/rpi-zero-2w/install.sh --language en
-sudo reboot
+curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/feature/rpi-zero-2w/install-rpi.sh | sudo bash -s -- --language en
+sudo reboot  # first installation only
 ```
+
+Rerun the same command to download the current Pi branch and update. It detects
+an existing Pi installation automatically; ordinary updates restart the dock
+without editing boot settings or requiring a reboot. The default download
+location is `/opt/sysdvr-lite-rpi` (`--dir /absolute/path` overrides it). An older
+source directory is retained alongside it before replacement.
+
+From an existing checkout or a source archive transferred from your PC:
+
+```sh
+sudo bash install-rpi.sh --language en
+# Offline update, if build dependencies are already installed:
+sudo bash install-rpi.sh --update --offline
+```
+
+No OPi release binaries are downloaded. Only missing Debian packages are installed;
+if dependencies are already present, apt does not contact the mirrors. Source
+builds use one job by default. A bad system clock with future source timestamps
+is rejected before the build instead of looping in CMake. Fix the clock using
+`sudo timedatectl set-ntp true` and verify `timedatectl status` before retrying.
+
+Build and CTest run before replacing installed clients. Deployment retains a
+backup under `/opt/sysdvr-rpi-backup.*` and restores files on a detected shell /
+service-start failure. This is not protection against power loss during writes.
 
 The installer checks the actual board/model, builds with **one job** for 512 MB,
 then installs the clients and systemd coordinator. It backs up
@@ -225,6 +249,46 @@ start), with a 151.5 ms maximum. Excluding that boundary window, complete window
 averaged **67.95 ms**, with a **100.86 ms maximum**. Most cadence windows had 1–4 intervals over 42 ms per 150 flips, versus 14 in
 the first boundary window. No emergency audio timeline or USB errors were logged
 inside this observation; cumulative ALSA underruns are not exposed until exit.
+
+## Selected 2.1.0 fixes (2026-12-09)
+
+- Clamp cropped NV12 texture sampling to the visible picture, including the
+  chroma boundary, to avoid a green bottom edge.
+- Smooth ALSA recovery with the existing in-place 5 ms fade; do not insert audio
+  samples or enlarge the 50 ms ALSA buffer. Include the partial-write recovery test.
+- Add opt-in USB arrival-gap / pre-decode queue diagnostics with `SYSDVR_LATENCY=1`.
+- Do not transplant H618 kernel patches, Cedrus controls, direct plane scanout or
+  experimental parallel rendering. Pi hardware decode plus GPU conversion remains.
+
+## Candidate validation — 2026-12-09
+
+The new installer was exercised as an offline update on Raspberry Pi Zero 2 W /
+Raspberry Pi OS Lite 64-bit, kernel 6.18.65+rpt-rpi-v8. All six CTest targets pass
+on host and Pi; the installer test includes first-install/update and rollback
+with fake systemd in a private tree. The live update preserved the saved language
+and boot settings and retained `/opt/sysdvr-rpi-backup.7l0txy`.
+
+The simplified version-only waiting-screen footer from the OPi 2.1.1 candidate
+is included too. There is no direct-NV12 indicator on Pi: this port uses GPU
+conversion.
+
+A real 1080p30 service run decoded/shown 1756 frames, with zero decoder failures
+or audio queue overflows, but **five ALSA underrun/write errors**. Complete
+150-flip windows averaged about 118 ms arrival-to-vblank; decoded 10-second
+windows varied about 27–30 FPS. This run followed a build and multiple renderer
+restarts, with only 5–8 MiB CMA free; it is not equivalent to the clean historical
+2026-12-05 benchmark. The user reported normal picture and sound after normal
+service recovery. A standalone timed invocation received no media and is not a
+successful video test.
+
+A shader-only control also showed uneven input/presentation and low CMA;
+its final log collection was interrupted by reboot, so it does not establish
+a shader performance regression or an optimization. The ordinary GPU fix remains.
+The user confirmed that game output returned after reboot. SSH subsequently returned: the installed client remained active at 29.91–30.00 FPS in three full 10-second windows. CMA free was only 620 KiB in one snapshot, and an ALSA underrun was logged after boot. This small contiguous-memory margin is an unresolved limitation; a reliable clean latency baseline and network recovery still require follow-up.
+No queue or ALSA buffer was enlarged. The Pi lost SSH intermittently despite
+strong Wi-Fi signal and zero reported power/throttling flags. A short GitHub
+README fetch succeeded at about 8 KiB/s. These observations do not identify the
+network failure's cause.
 
 ## Earlier host validation
 

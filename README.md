@@ -1,7 +1,8 @@
-# sysdvr-lite 2.0.0
+# sysdvr-lite 2.1.0 — Raspberry Pi experimental
 
 > **Experimental Raspberry Pi Zero 2 W branch:** use the separate [Pi port instructions](platforms/rpi-zero-2w/README.md). Frame Tap 720p30 and 1080p30 have been tested on hardware; latency and transition/stability work remain experimental. The standard installer and release binaries below target Orange Pi.
 
+Quick Pi installation: `curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/feature/rpi-zero-2w/install-rpi.sh | sudo bash -s -- --language en`. Reboot after the first installation. [Details and offline updates](platforms/rpi-zero-2w/README.md#experimental-installation-on-the-pi).
 
 **Pi branch status (2026-12-05):** hardware H.264 decoding, GPU conversion, HDMI
 video/audio and the waiting screen are working. The latest clean 1080p30 run

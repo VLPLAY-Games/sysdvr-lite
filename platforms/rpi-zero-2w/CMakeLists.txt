@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(sysdvr_rpi_zero_2w VERSION 2.0.0 LANGUAGES C)
+project(sysdvr_rpi_zero_2w VERSION 2.1.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(ROOT ${CMAKE_CURRENT_LIST_DIR}/../..)
@@ -31,3 +31,5 @@ install(TARGETS sysdvr-lite RUNTIME DESTINATION bin)
 enable_testing()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME rpi-configuration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/config_test.py)
+
+add_test(NAME rpi-installer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/installer_test.py)

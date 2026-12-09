@@ -1,5 +1,12 @@
 # Changelog
 
+## Raspberry Pi 2.1.0 candidate (2026-12-09)
+
+- Add a standalone `install-rpi.sh` for Raspberry Pi OS Lite 64-bit, automatic update detection, offline source updates, missing-package checks and deployment backup/rollback. Keep the Pi port experimental.
+- Backport the 2.1.0 cropped-NV12 GPU edge fix, in-place ALSA recovery fade and input cadence diagnostics. Preserve the Pi decoder scheduling, small USB reads, GPU renderer and stock kernel.
+- Backport the 2.1.1 waiting-screen footer cleanup; keep only the version instead of the redundant source line.
+- Add installer first-install/update/failure tests and ALSA recovery tests. All six checks pass on host and Pi; real 1080p30 video/audio runs, with remaining underruns, cadence and network limitations documented in the Pi README.
+
 ## Unreleased
 
 ### Fixes
