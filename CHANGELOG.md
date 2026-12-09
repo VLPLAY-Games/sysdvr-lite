@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1.1 (2026-12-09)
+
+### Waiting screen
+- Remove the redundant automatic-source footer, move the version to the bottom-right corner and show active HDMI resolution/refresh below the audio device.
+- Add a red status line when EDID is unavailable or invalid; show `Hardware video decoding + NV12` when direct NV12 is selected. Keep English/Russian layouts and saved renderer settings consistent between workers.
+
+### Reliability and updates
+- Preserve scanout ownership after failed GPU modesets/page flips. Validate H.264 bounds and check Cedrus request completion/dequeue errors before continuing.
+- Recover HDMI audio independently of video; discard obsolete PCM and fade reopened output without adding samples or increasing the ALSA buffer.
+- Stage the frozen SysDVR backend, both dock clients, units and options as one deployment transaction; restore previous files/settings if worker health checks fail.
+- Keep the original reference-preserving compressed-video queue. The attempted nonblocking drop/IDR policy was rejected after a real menu-transition recovery loop and is not included.
+
+### NV12 and diagnostics
+- Cache framebuffer imports by DMA allocation identity and layout, with bounded capacity, active-scanout leases and invalidation before decoder teardown.
+- Defer EGL/GBM/shader initialization while direct NV12 is usable; initialize GPU on demand for fallback/overlays. The first GPU use can pause longer; initialized GPU resources remain available afterward.
+- Report the actual submitted renderer and separate host USB, queue, decoder, rendering and vblank timing stages. Support bounded stage traces and legacy trace analysis.
+
+### Validation and known limits
+- Host/native arm64 and ASan/UBSan checks cover protocol, parser, request failures, audio recovery, deployment rollback, queue backpressure and cache lifetime. See [2.1.1 validation](docs/VALIDATION-2.1.1.md) for final live results and rejected candidates.
+- The short black transition between game and system menu remains. Attempts to hold the previous picture produced artifacts and were excluded. Rare audio underruns and uneven cadence also remain open.
+- Kernel, Switch binaries, queue capacities and the 50 ms ALSA buffer are unchanged. Frame Tap console files remain the tested v0.7.26 payload; existing 2.1.0 users need only update the board.
+
 ## 2.1.0 (2026-12-08)
 
 ### Video and deployment

@@ -8,6 +8,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+enum { CACHE_SIZE=24 };
+typedef struct {
+    uint32_t fb;
+    int fd; /* duplicate pins allocation identity, not a decoder reuse lease */
+    dev_t dev; ino_t ino;
+    void *owner; int buf_id,w,h,stride[2];
+} cached_fb;
 
 enum { FB, CRTC, SX, SY, SW, SH, DX, DY, DW, DH, ENCODING, RANGE, ZPOS, PROPS };
 static const char *names[PROPS]={"FB_ID","CRTC_ID","SRC_X","SRC_Y","SRC_W","SRC_H",
@@ -18,7 +29,41 @@ struct nv12_scanout {
     uint64_t encoding,range,zpos,original_zpos,submit_ns;
     frame held;
     int have_held;
+    cached_fb cache[CACHE_SIZE];
 };
+static void drop_cached(nv12_scanout *p,cached_fb *c) {
+    if(!c->fb)return;
+    drmModeRmFB(p->fd,c->fb);close(c->fd);memset(c,0,sizeof *c);
+}
+static cached_fb *import_cached(nv12_scanout *p,const frame *f) {
+    struct stat st;
+    if(fstat(f->dmabuf_fd,&st))return NULL;
+    cached_fb *slot=NULL;
+    for(int i=0;i<CACHE_SIZE;i++) {
+        cached_fb *c=&p->cache[i];
+        if(c->fb && c->dev==st.st_dev && c->ino==st.st_ino &&
+           c->owner==f->owner && c->buf_id==f->buf_id && c->w==f->width &&
+           c->h==f->height && c->stride[0]==f->stride[0] && c->stride[1]==f->stride[1])return c;
+        if(!c->fb)slot=c;
+    }
+    /* Bounded fallback for other decoder pools: never evict current scanout. */
+    if(!slot)for(int i=0;i<CACHE_SIZE;i++)if(p->cache[i].fb!=p->fb){slot=&p->cache[i];break;}
+    if(!slot)return NULL;
+    int pin=fcntl(f->dmabuf_fd,F_DUPFD_CLOEXEC,0);
+    if(pin<0)return NULL;
+    uint32_t handle=0,fb=0;
+    if(drmPrimeFDToHandle(p->fd,pin,&handle)){close(pin);return NULL;}
+    uint32_t handles[4]={handle,handle},pitches[4]={f->stride[0],f->stride[1]},
+        offsets[4]={0,(uint32_t)(f->stride[0]*f->height)};
+    int rc=drmModeAddFB2(p->fd,f->width,f->height,DRM_FORMAT_NV12,handles,pitches,offsets,&fb,0);
+    struct drm_gem_close gc={.handle=handle};drmIoctl(p->fd,DRM_IOCTL_GEM_CLOSE,&gc);
+    if(rc){close(pin);return NULL;}
+    drop_cached(p,slot);
+    *slot=(cached_fb){.fb=fb,.fd=pin,.dev=st.st_dev,.ino=st.st_ino,
+        .owner=f->owner,.buf_id=f->buf_id,.w=f->width,.h=f->height,
+        .stride={f->stride[0],f->stride[1]}};
+    return slot;
+}
 static int commit(nv12_scanout *p,const uint64_t *values,uint32_t flags) {
     drmModeAtomicReq *r=drmModeAtomicAlloc();if(!r)return -1;
     int rc=0;
@@ -71,29 +116,23 @@ nv12_scanout *nv12_scanout_new(int fd,unsigned crtc,int w,int h) {
 }
 static int show_or_test(nv12_scanout *p,const frame *f,uint64_t *vblank_ns,int test_only) {
     if(!p || f->fmt!=PIX_NV12 || f->dmabuf_fd<0 || !f->retain || !f->release)return -1;
-    uint32_t handle=0,fb=0;
-    if(drmPrimeFDToHandle(p->fd,f->dmabuf_fd,&handle))return -1;
-    uint32_t handles[4]={handle,handle},pitches[4]={f->stride[0],f->stride[1]},
-        offsets[4]={0,(uint32_t)(f->stride[0]*f->height)};
-    int rc=drmModeAddFB2(p->fd,f->width,f->height,DRM_FORMAT_NV12,handles,pitches,offsets,&fb,0);
-    struct drm_gem_close gc={.handle=handle};drmIoctl(p->fd,DRM_IOCTL_GEM_CLOSE,&gc);
-    if(rc)return -1;
+    cached_fb *cached=import_cached(p,f);if(!cached)return -1;
+    uint32_t fb=cached->fb;
     int w=f->visible_width?f->visible_width:f->width,h=f->visible_height?f->visible_height:f->height;
     int dw=p->w,dh=(int)((long)h*dw/w);
     if(dh>p->h){dh=p->h;dw=(int)((long)w*dh/h);}
     uint64_t values[PROPS]={fb,p->crtc,0,0,(uint64_t)w<<16,(uint64_t)h<<16,
         (p->w-dw)/2,(p->h-dh)/2,dw,dh,p->encoding,p->range,p->zpos};
-    if((test_only || !p->fb) && commit(p,values,DRM_MODE_ATOMIC_TEST_ONLY)) {drmModeRmFB(p->fd,fb);return -1;}
-    if(test_only){drmModeRmFB(p->fd,fb);return 0;}
+    if((test_only || !p->fb) && commit(p,values,DRM_MODE_ATOMIC_TEST_ONLY))return -1;
+    if(test_only)return 0;
     f->retain(f->owner,f->buf_id);
     /* Blocking atomic commit completes the switch before releasing the old
      * decoder lease. No raw decoder buffer is returned while still scanned. */
     struct timespec submitted;
     clock_gettime(CLOCK_MONOTONIC,&submitted);
     p->submit_ns=(uint64_t)submitted.tv_sec*1000000000ull+submitted.tv_nsec;
-    if(commit(p,values,0)){f->release(f->owner,f->buf_id);drmModeRmFB(p->fd,fb);return -1;}
+    if(commit(p,values,0)){f->release(f->owner,f->buf_id);return -1;}
     if(p->have_held)p->held.release(p->held.owner,p->held.buf_id);
-    if(p->fb)drmModeRmFB(p->fd,p->fb);
     p->held=*f;p->have_held=1;p->fb=fb;
     uint64_t sequence=0,tick=0;
     if(vblank_ns)*vblank_ns=!drmCrtcGetSequence(p->fd,p->crtc,&sequence,&tick)?tick:0;
@@ -109,11 +148,12 @@ int nv12_scanout_show(nv12_scanout *p,const frame *f,uint64_t *vblank_ns) {
     return show_or_test(p,f,vblank_ns,0);
 }
 int nv12_scanout_clear(nv12_scanout *p) {
-    if(!p || !p->fb)return 0;
+    if(!p)return 0;
     uint64_t values[PROPS]={0};values[ENCODING]=p->encoding;values[RANGE]=p->range;values[ZPOS]=p->original_zpos;
-    if(commit(p,values,0))return -1;
-    drmModeRmFB(p->fd,p->fb);p->fb=0;
+    if(p->fb && commit(p,values,0))return -1;
+    p->fb=0;
     if(p->have_held){p->held.release(p->held.owner,p->held.buf_id);p->have_held=0;}
+    for(int i=0;i<CACHE_SIZE;i++)drop_cached(p,&p->cache[i]);
     return 0;
 }
 void nv12_scanout_free(nv12_scanout *p) {

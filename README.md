@@ -1,5 +1,6 @@
-# sysdvr-lite 2.1.0
+# sysdvr-lite 2.1.1
 
+> **2.1.1:** refreshed waiting screen, stricter video validation, independent audio recovery, cached NV12 framebuffers, on-demand GPU initialization and transactional update rollback. The short black game/menu transition remains; buffer sizes, kernel and Switch binaries are unchanged. [Validation and limits](docs/VALIDATION-2.1.1.md).
 
 > **2.1.0:** optional direct NV12 output on Orange Pi Zero 2W, with the validated H618 exp3 kernel. Processing averaged **6.15 ms** versus about **13.40 ms** with GPU conversion (~54% less). The default stock-kernel GPU path stays available. Uneven cadence and rare audio underruns remain known limitations; these are dock-side timings, not end-to-end latency. [Latest report](docs/VALIDATION-2026-12-08.md).
 
@@ -70,13 +71,13 @@ curl -fsSL https://raw.githubusercontent.com/VLPLAY-Games/sysdvr-lite/main/insta
 
 `--yes` accepts noninteractive installation. `--no-cma` leaves boot memory settings untouched. `--video-mode 1920x1080` can configure a boot HDMI mode if needed. Existing SysDVR-specific CLI options retain their previous meaning; Frame Tap uses hardware Cedrus with GPU conversion or optional direct NV12 and the HDMI ALSA device `plughw:CARD=HDMI,DEV=0`.
 
-`--binary` uses the **complete 2.1.0 Debian 13 arm64 archive**, including both dock clients, attached to the release. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
+`--binary` uses the **complete 2.1.1 Debian 13 arm64 archive**, including both dock clients, attached to the release. An old 1.x binary archive is rejected instead of silently installing an incomplete dock. Source installation does not need a published binary.
 
 ## Install on the Switch
 
 For SysDVR, see the [console module instructions](switch-module/README.md).
 
-For Frame Tap, download **FrameTap-USB-Dock-2.1.0-Switch.zip** from [release 2.1.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.1.0). It includes the project's USB-only module/app/overlay and the matching launcher/donor, built from **v0.7.26 + one consolidated integration patch**. Its files are:
+For Frame Tap, download **FrameTap-USB-Dock-2.1.1-Switch.zip** from [release 2.1.1](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.1.1). It includes the project's USB-only module/app/overlay and the matching launcher/donor, built from **v0.7.26 + one consolidated integration patch**. Its files are:
 
 ```text
 atmosphere/contents/0100000000000C20/exefs.nsp
@@ -117,7 +118,7 @@ sudo python3 /var/lib/sysdvr-kernel/install-kernel.py confirm
 
 Installation is restricted to the tested Armbian Orange Pi Zero 2W / 6.18.57 baseline. It retains stock files and DTB, creates a versioned initramfs, and saves the previous boot selection. Without confirmation, a userspace timer restores that selection and reboots. **A kernel failing before systemd still needs physical microSD recovery.** This is not a universal Armbian kernel upgrade. [Requirements, rollback and commands](docs/INSTALL-UPDATE-2.1.0.md).
 
-`sudo ./update.sh --gpu` returns to GPU rendering; `--direct-nv12` requests NV12 on an already supported kernel. Unsupported capabilities fall back to GPU. Ordinary updates preserve the saved renderer and do not install a kernel. The internal `/opt/sysdvr-dock-2.0.0` service path is retained for compatibility; its VERSION file now says 2.1.0.
+`sudo ./update.sh --gpu` returns to GPU rendering; `--direct-nv12` requests NV12 on an already supported kernel. Unsupported capabilities fall back to GPU. Ordinary updates preserve the saved renderer and do not install a kernel. The internal `/opt/sysdvr-dock-2.0.0` service path is retained for compatibility; its VERSION file now says 2.1.1.
 
 To upgrade from **2.0.0 or 1.3.1**, fetch the new scripts first, then run them (replace the checkout path if needed):
 
@@ -127,7 +128,7 @@ sudo -u "$(stat -c %U .)" git pull --ff-only origin main
 sudo ./update.sh --no-pull
 ```
 
-Fetching first avoids continuing inside the old updater after its pull. Settings, language and CMA are preserved. Updating the Switch is separate; an already refreshed v0.7.26 console package needs no binary update for 2.1.0. Disable readonly-root and reboot before updating if applicable.
+Fetching first avoids continuing inside the old updater after its pull. Settings, language and CMA are preserved. Updating the Switch is separate; an already refreshed v0.7.26 console package needs no binary update for 2.1.1. Disable readonly-root and reboot before updating if applicable.
 
 ## Operation and troubleshooting
 
@@ -139,7 +140,7 @@ Fetching first avoids continuing inside the old updater after its pull. Settings
 ```sh
 systemctl status sysdvr-dock sysdvr-dock-frametap sysdvr-dock-waiting sysdvr-lite
 journalctl -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-dock-waiting -u sysdvr-lite -f
-cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.1.0
+cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.1.1
 grep Cma /proc/meminfo
 ```
 
@@ -155,6 +156,8 @@ sudo systemctl enable --now sysdvr-lite.service
 The Switch must also have SysDVR enabled for this rollback to stream. Existing readonly-root deployments must disable the overlay and reboot before updates; see [the helper](tools/readonly-root.sh).
 
 ## Validation and limits
+
+**2.1.1:** see the [release validation report](docs/VALIDATION-2.1.1.md) for the final build, control measurements and remaining limits. Rejected transition and queue-dropping experiments are excluded.
 
 **2.1.0, 1080p30 final minute:** 6.152 ms average / 6.562 ms p95 processing; 16.229 ms average / 17.707 ms p95 arrival-to-vblank. Zero video/audio errors in the measured minute; six long display intervals, and one audio underrun later in normal service. No buffer increase. [Full report](docs/VALIDATION-2026-12-08.md). The following earlier measurements use a different pipeline/scene and are historical.
 

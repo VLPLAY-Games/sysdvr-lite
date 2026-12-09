@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(sysdvr_dock VERSION 2.1.0 LANGUAGES C)
+project(sysdvr_dock VERSION 2.1.1 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Wextra -Werror)
@@ -39,7 +39,7 @@ add_test(NAME sft-pcm-pending COMMAND sft-pcm-pending-test)
 add_executable(dock-waiting ${SFT}/src/idle.c
   ${SFT}/src/sink_drm.c ${SFT}/src/sink_nv12.c ${SFT}/src/font.c ${SFT}/src/hdmi_audio.c
   ${SFT}/src/hdmi_warning.c ${SFT}/src/waiting_screen.c ${SFT}/src/ui_language.c
-  ${SFT}/src/status_led.c)
+  ${SFT}/src/status_led.c ${SFT}/src/dock_notify.c)
 target_include_directories(dock-waiting PRIVATE ${SFT}/src)
 target_compile_definitions(dock-waiting PRIVATE HAVE_GL SYSDVR_VERSION="${PROJECT_VERSION}")
 target_compile_options(dock-waiting PRIVATE -Wno-unused-parameter)
@@ -67,3 +67,42 @@ add_test(NAME dock-deployment COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOUR
 
 add_test(NAME dock-kernel-install COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel_install_test.py)
 add_test(NAME dock-frame-trace COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_trace_test.py)
+
+add_executable(sft-h264-bounds-test ${SFT}/tests/h264_bounds_test.c ${SFT}/src/h264_parse.c)
+target_include_directories(sft-h264-bounds-test PRIVATE ${SFT}/src)
+target_compile_options(sft-h264-bounds-test PRIVATE -UNDEBUG)
+add_test(NAME sft-h264-bounds COMMAND sft-h264-bounds-test)
+
+# Fault injection uses the real worker/submission functions, with unused
+# hardware paths removed by section GC so tests need no attached console.
+add_executable(sft-live-audio-test ${SFT}/tests/live_audio_test.c)
+target_compile_options(sft-live-audio-test PRIVATE -UNDEBUG -Wno-unused-parameter -ffunction-sections -fdata-sections)
+target_link_options(sft-live-audio-test PRIVATE "LINKER:--gc-sections")
+target_link_libraries(sft-live-audio-test PRIVATE PkgConfig::USB Threads::Threads)
+add_test(NAME sft-live-audio COMMAND sft-live-audio-test)
+set_tests_properties(sft-live-audio PROPERTIES TIMEOUT 10)
+
+add_executable(sft-drm-failure-test ${SFT}/tests/drm_failure_test.c)
+target_compile_definitions(sft-drm-failure-test PRIVATE HAVE_GL SYSDVR_VERSION="${PROJECT_VERSION}")
+target_compile_options(sft-drm-failure-test PRIVATE -UNDEBUG -Wno-unused-parameter -ffunction-sections -fdata-sections)
+target_link_options(sft-drm-failure-test PRIVATE "LINKER:--gc-sections" "LINKER:--wrap=drmModeSetCrtc" "LINKER:--wrap=drmIsMaster" "LINKER:--wrap=drmModePageFlip")
+target_link_libraries(sft-drm-failure-test PRIVATE PkgConfig::DISPLAY Threads::Threads)
+add_test(NAME sft-drm-failure COMMAND sft-drm-failure-test)
+
+add_executable(sft-cedrus-request-test ${SFT}/tests/cedrus_request_test.c)
+target_compile_options(sft-cedrus-request-test PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
+target_link_options(sft-cedrus-request-test PRIVATE "LINKER:--gc-sections" "LINKER:--wrap=poll" "LINKER:--wrap=ioctl")
+add_test(NAME sft-cedrus-request COMMAND sft-cedrus-request-test)
+
+add_executable(sft-ingress-test ${SFT}/tests/ingress_test.c)
+target_compile_options(sft-ingress-test PRIVATE -UNDEBUG -Wno-unused-parameter -ffunction-sections -fdata-sections)
+target_link_options(sft-ingress-test PRIVATE "LINKER:--gc-sections")
+target_link_libraries(sft-ingress-test PRIVATE sft-protocol PkgConfig::USB Threads::Threads)
+add_test(NAME sft-ingress COMMAND sft-ingress-test)
+set_tests_properties(sft-ingress PROPERTIES TIMEOUT 5)
+
+add_executable(sft-nv12-cache-test ${SFT}/tests/nv12_cache_test.c)
+target_compile_options(sft-nv12-cache-test PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
+target_link_options(sft-nv12-cache-test PRIVATE "LINKER:--gc-sections" "LINKER:--wrap=drmPrimeFDToHandle" "LINKER:--wrap=drmModeAddFB2" "LINKER:--wrap=drmIoctl" "LINKER:--wrap=drmModeRmFB" "LINKER:--wrap=drmModeAtomicCommit" "LINKER:--wrap=drmCrtcGetSequence")
+target_link_libraries(sft-nv12-cache-test PRIVATE PkgConfig::DISPLAY)
+add_test(NAME sft-nv12-cache COMMAND sft-nv12-cache-test)

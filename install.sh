@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installer for sysdvr-lite 2.1.0 (SysDVR + Frame Tap USB dock).
+# Installer for sysdvr-lite 2.1.1 (SysDVR + Frame Tap USB dock).
 #
 # SUPPORTED ONLY: Orange Pi Zero 2W running Armbian (Debian based).
 # It syncs the clock if needed, installs git and the build dependencies, clones the repository
@@ -45,7 +45,6 @@ BINARY=0                  # prebuilt binary instead of a build on the board
 BINARY_SRC=""             # (testing) archive or URL to take it from instead of the latest release
 NOTICE_OPT=""             # " --no-notice" for the options file
 OPTS_GIVEN=0              # --audio-device or --decoder was passed: write the options file even if there is one
-PREFIX=/usr/local
 OPTS_FILE=/etc/default/sysdvr-lite
 REPO_URL="${SYSDVR_REPO:-https://github.com/VLPLAY-Games/sysdvr-lite}"
 INSTALL_DIR=/opt/sysdvr-lite
@@ -265,19 +264,29 @@ fi
 # ---- build and install ----------------------------------------------------------------------
 if [ "$BINARY" -eq 1 ]; then
     step "Installing the prebuilt binary"
-    "$HERE/tools/fetch-binary.sh" ${BINARY_SRC:+"$BINARY_SRC"}
-    touch "$HERE/.binary-install"                 # update.sh then updates the binary instead of building
+    "$HERE/tools/fetch-binary.sh" --stage-only ${BINARY_SRC:+"$BINARY_SRC"}
 else
     step "Building"
     BUILD_DIR="$HERE/build"
     cmake -S "$HERE" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build "$BUILD_DIR"
-    cmake --install "$BUILD_DIR" --prefix "$PREFIX"
-    rm -f "$HERE/.binary-install"
 fi
 
+if [ "$BINARY" -eq 1 ]; then
+    DOCK_BUILD=/opt/sysdvr-dock-download
+else
+    step "Building the USB dock clients"
+    DOCK_BUILD="$HERE/build/dock"
+    cmake -S "$HERE/dock" -B "$DOCK_BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$DOCK_BUILD" --parallel 2
+    ctest --test-dir "$DOCK_BUILD" --output-on-failure
+fi
 # ---- service --------------------------------------------------------------------------------
-step "Installing the systemd service"
+step "Staging service configuration"
+if [ "$BINARY" -eq 0 ]; then install -m 755 "$HERE/build/sysdvr-lite" "$DOCK_BUILD/sysdvr-lite"; fi
+OPTS_FILE="$DOCK_BUILD/sysdvr-lite.defaults"
+rm -f "$OPTS_FILE"
+if [ -f /etc/default/sysdvr-lite ]; then cp /etc/default/sysdvr-lite "$OPTS_FILE"; fi
 # The options live in a file, so they can be changed without touching the unit (see the README)
 if [ "$OPTS_GIVEN" -eq 1 ] || [ ! -f "$OPTS_FILE" ]; then
     cat > "$OPTS_FILE" <<OPTS
@@ -289,19 +298,10 @@ else
     echo "keeping the options in $OPTS_FILE"
 fi
 sysdvr_set_language "$OPTS_FILE" "$INTERFACE_LANGUAGE"
-install -m 644 "$HERE/tools/sysdvr-lite.service" /etc/systemd/system/sysdvr-lite.service
-EXEC="$PREFIX/bin/sysdvr-lite $(sed -n 's/^SYSDVR_OPTS="\(.*\)"$/\1/p' "$OPTS_FILE")"
-if [ "$BINARY" -eq 1 ]; then
-    DOCK_BUILD=/opt/sysdvr-dock-download
-else
-    step "Building the USB dock clients"
-    DOCK_BUILD="$HERE/build/dock"
-    cmake -S "$HERE/dock" -B "$DOCK_BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$DOCK_BUILD" --parallel 2
-    ctest --test-dir "$DOCK_BUILD" --output-on-failure
-fi
+EXEC="/usr/local/bin/sysdvr-lite $(sed -n 's/^SYSDVR_OPTS="\(.*\)"$/\1/p' "$OPTS_FILE")"
 step "Enabling automatic USB source selection"
 sh "$HERE/dock/deploy.sh" "$DOCK_BUILD" "$DOCK_VIDEO_MODE"
+if [ "$BINARY" -eq 1 ]; then touch "$HERE/.binary-install"; else rm -f "$HERE/.binary-install"; fi
 if [ -n "$KERNEL_BUNDLE" ]; then
     python3 "$HERE/dock/kernel/de33-nv12/install-kernel.py" install "$KERNEL_BUNDLE"
     REBOOT_NEEDED=1

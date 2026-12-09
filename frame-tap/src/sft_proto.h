@@ -24,9 +24,11 @@ typedef struct {
     size_t header_used, payload_used, capacity;
     uint8_t *payload;
     sft_header header;
+    uint64_t usb_first_ns, usb_complete_ns; /* completion times of contributing host reads */
 } sft_parser;
 /* Fail closed on invalid framing. Never scan compressed/PCM data for magic. */
 int sft_header_decode(sft_header *, const uint8_t bytes[SFT_HEADER_SIZE]);
 int sft_parser_feed(sft_parser *, const uint8_t *, size_t, sft_packet_cb, void *);
+int sft_parser_feed_timed(sft_parser *, const uint8_t *, size_t, uint64_t usb_complete_ns, sft_packet_cb, void *);
 void sft_parser_destroy(sft_parser *);
 #endif

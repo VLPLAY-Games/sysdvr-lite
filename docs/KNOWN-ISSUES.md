@@ -1,4 +1,4 @@
-# Known issues — 2.1.0
+# Known issues — 2.1.1
 
 ## Firmware coverage
 
@@ -10,8 +10,7 @@ validation of this modified build on other firmware.
 
 Picture and sound may pause briefly while switching between a game and HOME
 or another system window. Capture/encoding sessions and source selection
-change during these handoffs. Output resumes automatically; this is an open
-limitation, not a claim of seamless transitions.
+change during these handoffs. A short black interval (about 0.2–0.3 seconds in the owner's observation) is retained in 2.1.1. Attempts to hold NV12/RGB transition frames produced transient artifacts and were excluded. Output resumes automatically; seamless transitions are not claimed.
 
 ## Fast host-client restarts
 

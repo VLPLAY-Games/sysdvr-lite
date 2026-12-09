@@ -43,10 +43,13 @@ static void text(uint8_t *p,int W,int H,unsigned stride,int x,int y,const char *
     }
 }
 static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
-                         int gpu,int game_missing,hdmi_warning warning,const char *version)
+                         int gpu,int nv12,int game_missing,double refresh_hz,int edid_available,
+                         hdmi_warning warning,const char *version)
 {
     double sc=W>=1920 && H>=1080 ? 1.5 : 1.0;
-    int width=1120*sc, height=316*sc;
+    int no_edid=edid_available==0;
+    int extra=no_edid?38:0;
+    int width=1120*sc, height=(316+extra)*sc;
     int left=(W-width)/2, top=(H-height)/2;
     if (left < 16) left = 16;
     if (top < 8) top = 8;
@@ -63,15 +66,15 @@ static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder
     {
         int ru = ui_is_russian();
         int y=top, x=left+24*sc;
-        rect(p,W,H,stride,x,y+130*sc,panel_w-24*sc,96*sc,PANEL);
-        rect(p,W,H,stride,x,y+130*sc,4*sc,96*sc,BLUE);
+        rect(p,W,H,stride,x,y+130*sc,panel_w-24*sc,(96+extra)*sc,PANEL);
+        rect(p,W,H,stride,x,y+130*sc,4*sc,(96+extra)*sc,BLUE);
         const char *title=game_missing==2?(ru?"Frame Tap подключён":"Frame Tap connected"):
                           game_missing==3?(ru?"Frame Tap: ожидание изображения":"Frame Tap: waiting for video"):
                           ru?(game_missing?"Ожидание игры":"Док готов. Подключите Switch"):
                              (game_missing?"Waiting for your game":"Dock ready. Connect your Switch");
         text(p,W,H,stride,x,y,title,WHITE,2*sc);
-        const char *video=ru?(hardware?"Аппаратное декодирование":software?"Программное декодирование":off?"Изображение: декодирование отключено":"Изображение: неизвестный декодер"):
-                             (hardware?"Hardware video decoding":software?"Software video decoding":off?"Video: decoding disabled":"Video: unknown decoder");
+        const char *video=ru?(hardware?(nv12?"Аппаратное декодирование + NV12":"Аппаратное декодирование"):software?"Программное декодирование":off?"Изображение: декодирование отключено":"Изображение: неизвестный декодер"):
+                             (hardware?(nv12?"Hardware video decoding + NV12":"Hardware video decoding"):software?"Software video decoding":off?"Video: decoding disabled":"Video: unknown decoder");
         text(p,W,H,stride,x+24*sc,y+144*sc,video,video_color,sc);
         const char *sound=audio_off?(ru?"Звук: отключён":"Audio: disabled"):
             (!hdmi_audio_output_available() && !hdmi_audio_enabled())?(ru?"Звук: аудиовыход недоступен":"Audio: output unavailable"):
@@ -79,6 +82,8 @@ static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder
                                           (hdmi_audio_enabled()?"HDMI audio supported | speakers / headphones":"Audio: custom output selected")):
             hdmi_audio_message(warning,ru);
         text(p,W,H,stride,x+24*sc,y+182*sc,sound,audio_color,sc);
+        if(no_edid)text(p,W,H,stride,x+24*sc,y+220*sc,
+            ru?"EDID недоступен":"EDID unavailable",RED,sc);
         const char *instruction=game_missing>=2?(ru?"Закройте системное окно или вернитесь в HOME / игру.":
                                                      "Close the system applet or return to HOME / your game."):
                                 game_missing?(ru?"Вернитесь в игру. Экран погас? Нажмите питание дважды.":
@@ -88,16 +93,22 @@ static void draw_base(uint8_t *p,int W,int H,unsigned stride,const char *decoder
         text(p,W,H,stride,x,y+72*sc,instruction,SOFT,sc);
     }
     char footer[256];
-    snprintf(footer,sizeof footer,"sysdvr-lite %s  |  %s",version,
-             game_missing?(gpu?"Frame Tap | Cedrus + GPU":"Frame Tap | Waiting for video"):
-                          "SysDVR / Frame Tap | Automatic USB source");
-    text(p,W,H,stride,left+24*sc,top+252*sc,footer,MUTED,sc);
     snprintf(footer,sizeof footer,"Audio device: %s",audio?audio:"off");
-    text(p,W,H,stride,left+24*sc,top+284*sc,footer,MUTED,sc);
+    text(p,W,H,stride,left+24*sc,top+(252+extra)*sc,footer,MUTED,sc);
+    if(refresh_hz>0)
+        snprintf(footer,sizeof footer,ui_is_russian()?"Экран: %dx%d @ %.2f Гц":"Display: %dx%d @ %.2f Hz",W,H,refresh_hz);
+    else
+        snprintf(footer,sizeof footer,ui_is_russian()?"Экран: %dx%d @ -- Гц":"Display: %dx%d @ -- Hz",W,H);
+    text(p,W,H,stride,left+24*sc,top+(284+extra)*sc,footer,MUTED,sc);
+    snprintf(footer,sizeof footer,ui_is_russian()?"Версия: %s":"Version: %s",version);
+    const char *cursor=footer;int version_w=0,version_h=0;
+    while(*cursor){int gw,gh;smooth_glyph(cp(&cursor),(int)(sc*2+0.5),&gw,&gh);version_w+=gw;version_h=gh;}
+    text(p,W,H,stride,W-24*sc-version_w,H-24*sc-version_h,footer,MUTED,sc);
 }
 
 void waiting_screen_draw(uint8_t *p,int W,int H,unsigned stride,const char *decoder,const char *audio,
-                         int gpu,int game_missing,hdmi_warning warning,const char *version)
+                         int gpu,int nv12,int game_missing,double refresh_hz,int edid_available,
+                         hdmi_warning warning,const char *version)
 {
-    draw_base(p,W,H,stride,decoder,audio,gpu,game_missing,warning,version);
+    draw_base(p,W,H,stride,decoder,audio,gpu,nv12,game_missing,refresh_hz,edid_available,warning,version);
 }

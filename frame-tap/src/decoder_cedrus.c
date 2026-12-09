@@ -219,7 +219,17 @@ static int wait_request(int rfd)
 {
     struct pollfd p = { rfd, POLLPRI, 0 };
     int r = poll(&p, 1, 500);
-    return r > 0 ? 0 : -1;
+    return r > 0 && (p.revents & POLLPRI) && !(p.revents & (POLLERR | POLLHUP | POLLNVAL)) ? 0 : -1;
+}
+
+static int complete_request(v4l2d *d,int oi)
+{
+    if (wait_request(d->req[oi])) { fprintf(stderr,"cedrus: request timeout/error\n"); return -1; }
+    struct v4l2_buffer db = { .type=V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory=V4L2_MEMORY_MMAP };
+    if (xioctl(d->vfd,VIDIOC_DQBUF,&db) || db.index!=(unsigned)oi ||
+        (db.flags & V4L2_BUF_FLAG_ERROR)) { fprintf(stderr,"cedrus: OUTPUT dequeue failed\n"); return -1; }
+    if (xioctl(d->req[oi],MEDIA_REQUEST_IOC_REINIT,NULL)) { perror("REQUEST_REINIT"); return -1; }
+    return 0;
 }
 
 static int decode_picture(v4l2d *d, int ns)
@@ -293,8 +303,7 @@ static int decode_picture(v4l2d *d, int ns)
         for (int i = 0; i < nrefs; i++) order[i] = tmp[i].dpb;
     }
 
-    int fatal = 0;
-    for (int k = 0; k < ns && !fatal; k++) {
+    for (int k = 0; k < ns; k++) {
         const h264_slice *s = &sl[k];
         struct v4l2_ctrl_h264_slice_params sp;
         memset(&sp, 0, sizeof sp);
@@ -361,12 +370,8 @@ static int decode_picture(v4l2d *d, int ns)
         ob.timestamp.tv_sec = (long)ts;
         if (xioctl(d->vfd, VIDIOC_QBUF, &ob)) { perror("QBUF out"); return recover(d); }
         if (xioctl(d->req[oi], MEDIA_REQUEST_IOC_QUEUE, NULL)) { perror("REQUEST_QUEUE"); return recover(d); }
-        if (wait_request(d->req[oi])) { fprintf(stderr, "cedrus: decode timeout\n"); fatal = 1; }
-        struct v4l2_buffer db = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_MMAP };
-        xioctl(d->vfd, VIDIOC_DQBUF, &db);
-        xioctl(d->req[oi], MEDIA_REQUEST_IOC_REINIT, NULL);
+        if (complete_request(d,oi)) return recover(d);
     }
-    if (fatal) return recover(d);
 
     struct v4l2_buffer cb = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
     if (xioctl(d->vfd, VIDIOC_DQBUF, &cb)) { perror("DQBUF cap"); return recover(d); }
@@ -436,7 +441,7 @@ decoder *decoder_v4l2_new(const decoder_opts *o)
     if (!d) return NULL;
     for (int i = 0; i < OUT_N; i++) d->req[i] = -1;
     for (int i = 0; i < CAP_N; i++) {d->capfd[i] = -1;atomic_init(&d->cap_held[i],0);}
-    d->vfd = open(path, O_RDWR | O_CLOEXEC);
+    d->vfd = open(path, O_RDWR | O_CLOEXEC | O_NONBLOCK);
     d->mfd = find_media();
     if (d->vfd < 0 || d->mfd < 0) {
         fprintf(stderr, "v4l2: cannot open %s / cedrus media device\n", path);
