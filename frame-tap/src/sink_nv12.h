@@ -9,6 +9,8 @@ nv12_scanout *nv12_scanout_new(int fd, unsigned crtc, int width, int height);
 int nv12_scanout_test(nv12_scanout *p, const frame *f);
 uint64_t nv12_scanout_submit_ns(const nv12_scanout *p);
 int nv12_scanout_show(nv12_scanout *p, const frame *f, uint64_t *vblank_ns);
+/* Retire scanout, release its decoder lease, then invalidate all cached imports.
+ * Must succeed before decoder teardown; failure leaves its lease/cache intact. */
 int nv12_scanout_clear(nv12_scanout *p);
 void nv12_scanout_free(nv12_scanout *p);
 #endif

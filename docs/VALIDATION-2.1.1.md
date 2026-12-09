@@ -1,6 +1,6 @@
 # Orange Pi 2.1.1 reliability candidate — 2026-12-09
 
-This candidate implements audit items 1–8 on `fix/2.1.1-waiting-screen`, alongside the previously prepared waiting-screen changes. It is not a published release.
+This candidate implements audit items 1–10 on `fix/2.1.1-waiting-screen`, alongside the previously prepared waiting-screen changes. It is not a published release.
 
 ## Changes
 
@@ -13,6 +13,8 @@ This candidate implements audit items 1–8 on `fix/2.1.1-waiting-screen`, along
 | 5: USB head-of-line blocking | A full two-slot video queue no longer waits inside the shared parser. A dropped dependent picture gates later P/B pictures until a fresh IDR; only queued, unpinned pictures can be replaced by an IDR. Audio/status handling continues. |
 | 6: Measurement boundaries | Contributing USB read completions, assembly, enqueue/dequeue, decoder-ready callback, presentation start, submission and vblank have separate monotonic timestamps. |
 | 7: Installation transaction | Both dock executables, the frozen SysDVR executable, units and service options are staged and restored together on failure. Notify readiness and a stable worker PID are required; a running manager alone is insufficient. |
+| 9: Lazy GPU initialization | A compatible direct-NV12 candidate skips EGL/GBM/shader setup. Actual GPU fallback initializes it in the drawing thread; a failed fallback still fails video closed. |
+| 10: NV12 framebuffer cache | Bounded imports keyed by allocation identity and geometry; clear/reset retires scanout before invalidating the cache. Only the currently scanned decoder buffer holds a reuse lease. |
 | 8: Actual renderer | The diagnostic mode follows successful NV12 or GPU submission, including GPU fallback. The idle-screen suffix still describes the saved preference before a stream arrives. |
 
 Queue capacities, the 50 ms ALSA buffer, normal frame scheduling, console binaries and kernel/boot configuration are unchanged. These fixes do not establish a new latency measurement. Kernel installation remains a separately requested operation; package installation/build-source changes and power-loss recovery are outside the client-file rollback transaction.
@@ -32,12 +34,12 @@ Queue capacities, the 50 ms ALSA buffer, normal frame scheduling, console binari
 
 The version is anchored to the bottom-right screen corner. The audio-device details now include the active HDMI resolution and refresh rate calculated from KMS timings (not stream FPS). Missing, truncated or checksum-invalid EDID adds a red third status row; valid EDID with unknown audio capabilities is kept separate. English/Russian 1080p and English 720p layouts were rendered and visually checked. The existing 13 host/native checks are repeated for the UI build.
 
-## Deferred audit items
+## Follow-up validation for items 9–10
 
-| Item | Remaining work | Priority |
-| --- | --- | --- |
-| 9 | Initialize EGL/GPU lazily when direct NV12 is usable, keeping fallback and overlays functional. | Optional startup/resource improvement; measure benefit. |
-| 10 | Cache NV12 framebuffer imports per decoder buffer/generation, with correct lease lifetime and invalidation. | Optional optimization; profile before adopting. |
+Implemented in code; hardware playback and benefit measurements are still pending.
+The running game is intentionally left on the previous ingress/timing process.
+The optimized executable is installed atomically for the next ordinary worker
+start. There is no live service restart or GPU/NV12 toggle for this follow-up.
 
 ## Remaining live validation
 
@@ -152,3 +154,48 @@ versions. It was not run concurrently with the owner's game, since a second
 hardware-decoder benchmark would contaminate playback and the measurement.
 No claim of a measured latency improvement or a disproven regression is made.
 Local detailed evidence: `project-notes/opi-ingress-2026-12-09/cadence-analysis.json`.
+
+
+## NV12 cache and lazy GPU candidate
+
+The cache holds up to 24 framebuffer imports (the current Cedrus pool has eight
+capture buffers). Keys include DMA-buf `fstat` device/inode identity, decoder
+owner/index, coded size and both strides. A duplicated DMA-buf fd prevents an
+old allocation identity from being recycled while cached; it does **not** add a
+decoder reuse lease. Cache hits avoid PRIME import, AddFB2 and GEM close.
+One decoder lease remains attached to the current scanout, transferred only
+after a successful blocking commit. Failure preserves the old scanout/lease.
+Eviction never removes its framebuffer. Clear/reset/idle/fallback retire the
+plane before dropping imports and duplicated fds, including test-only entries.
+The existing decoder-reset path clears the sink before freeing the decoder.
+
+GPU setup is deferred when an NV12 overlay candidate is available. The primary
+KMS background and CPU-rendered waiting screen remain available. A rejected
+NV12 commit, forced GPU mode or warning overlay initializes EGL/GBM/shaders in
+the drawing thread. Normal GPU mode and unavailable-NV12 startup keep eager
+GPU validation. Direct-mode notify readiness now means a compatible KMS overlay
+candidate exists; only the first actual commit proves NV12 works. If both paths
+fail the worker reports failure. The first fallback may take longer because GPU
+initialization now happens there; no extra frame queue or pacing wait was added.
+Once initialized, GPU resources remain for later fallbacks.
+
+Host Release and ASan/UBSan pass all **15 CTest targets** (LeakSanitizer disabled
+under ptrace). The cache test covers repeated reuse, same-fd/new-allocation,
+layout changes, failed commit/clear, reset, bounded eviction around active
+scanout and duplicated-fd cleanup. DRM tests additionally exercise direct
+warmup/submission without GPU initialization, fallback initialization on commit
+rejection and fail-closed behavior with GPU deliberately disabled. These use
+mocked DRM calls, not a real plane; production playback, actual GPU fallback,
+resource savings and latency benefit still need a separate live check.
+
+
+Native arm64 Release also passes all **15 tests**. The new Frame Tap executable
+was installed by atomic rename without restarting any service. At verification,
+PID 12781 remained active, NRestarts=2, and `/proc/12781/exe` still matched the
+previous binary (`4dc9f8b0433a1e8a74eef2d49c4374ed78a187b3577d0e468597f821c6982e5a`).
+The installed file matches the new native build
+(`fa488221ce50439a4b9da86b0012ba9654fcf9fa335e8f3c060c791e4beaf0f6`),
+ready for the next normal worker start. The old executable is backed up at
+`/opt/sysdvr-211-nv12-cache/previous-frame-tap-video`; build/tests and candidate
+sources are in that separate directory. Waiting executable, settings and kernel
+are unchanged. This installation is **not** a live validation of the optimizations.

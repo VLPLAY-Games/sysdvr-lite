@@ -537,7 +537,7 @@ static void gl_setup(drm *d)
         d->gl_tried = 1;
         if (!getenv("SYSDVR_NOGL")) {
             if (gl_init(d) == 0) { d->gl_ok = 1; fprintf(stderr, "drm: GPU conversion enabled\n"); }
-            else fprintf(stderr, "drm: GPU path unavailable, falling back to CPU conversion\n");
+            else fprintf(stderr, "drm: GPU path unavailable\n");
         }
     }
 #else
@@ -545,11 +545,27 @@ static void gl_setup(drm *d)
 #endif
 }
 
+static int direct_requested(void)
+{
+    const char *mode=getenv("SFT_DIRECT_NV12");
+    return (mode && !strcmp(mode,"1")) ^ atomic_load_explicit(&direct_test_xor,memory_order_relaxed);
+}
+
+static void direct_setup(drm *d)
+{
+    if(!d->direct_tried && direct_requested()) {
+        d->direct_tried=1;
+        d->direct=nv12_scanout_new(d->fd,d->crtc,d->mode.hdisplay,d->mode.vdisplay);
+    }
+}
+
 static void warmup(sink *s)
 {
     drm *d = s->priv;
     pthread_mutex_lock(&d->lock);
-    gl_setup(d);
+    direct_setup(d);
+    if(!d->direct || !direct_requested())gl_setup(d);
+    else fprintf(stderr,"drm: deferring GPU initialization until fallback is needed\n");
     pthread_mutex_unlock(&d->lock);
 }
 
@@ -590,15 +606,10 @@ static void show_locked(sink *s, const frame *f)
     drm *d = s->priv;
     uint64_t show_ns=now_ns();
     frame timed=*f;timed.timing.show_ns=show_ns;f=&timed;
-    gl_setup(d);
     /* Retire the last flip before writing the buffer that may still be front. */
     wait_flip(d);
-    const char *direct_mode=getenv("SFT_DIRECT_NV12");
-    int direct_enabled=(direct_mode && !strcmp(direct_mode,"1")) ^ atomic_load_explicit(&direct_test_xor,memory_order_relaxed);
-    if(!d->direct_tried && direct_enabled) {
-        d->direct_tried=1;
-        d->direct=nv12_scanout_new(d->fd,d->crtc,d->mode.hdisplay,d->mode.vdisplay);
-    }
+    int direct_enabled=direct_requested();
+    direct_setup(d);
     hdmi_warning direct_warning=hdmi_audio_warning();
     if(d->direct && direct_enabled && !hdmi_audio_overlay_visible(&d->audio_warning,direct_warning,now_ns())) {
         if(d->first){
@@ -620,6 +631,7 @@ static void show_locked(sink *s, const frame *f)
         nv12_scanout_free(d->direct);d->direct=NULL;
     }
     if(nv12_scanout_clear(d->direct)){d->video_error=1;return;}
+    gl_setup(d); /* Draw-thread EGL context, only for an actual GPU frame. */
     static double t_cp, t_cv, t_fl; static int n; static uint8_t *tmp;
     double a = now_ms();
     frame g;
@@ -889,7 +901,8 @@ static int present(sink *s)
 static int video_ready(sink *s)
 {
     drm *d=s->priv;
-    return d->gl_ok && !d->video_error;
+    /* Startup capability; actual renderer is reported only after submission. */
+    return (d->gl_ok || d->direct) && !d->video_error;
 }
 static void reset_video(sink *s)
 {

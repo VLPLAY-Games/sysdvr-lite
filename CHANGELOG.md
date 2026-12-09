@@ -12,6 +12,8 @@
 - Log the renderer that successfully submitted a frame, including GPU fallback after a rejected NV12 commit.
 - Keep USB/audio/status parsing moving when the two-slot compressed video queue is full. Drop the broken dependency chain and request a fresh IDR without overwriting an active decoder item or enlarging queues.
 - Timestamp contributing USB-read completions, packet assembly/enqueue, dequeue, decoder-ready callback and presentation separately. Extend bounded frame traces and their analyzer with per-stage distributions; preserve legacy three-column trace support.
+- Cache bounded NV12 framebuffer imports by allocation identity and layout; retain only the active scanout decoder lease and invalidate imports before decoder teardown.
+- Defer EGL/GBM/shader initialization when a direct-NV12 candidate is available; initialize GPU in the render thread when fallback or a video overlay needs it. Live validation of these two optimizations is pending.
 - Live 1080p30 NV12 validation and long-interval decomposition are recorded in `docs/VALIDATION-2.1.1.md`; rare audio underruns and uneven cadence remain open. No changes to console binaries, kernel, queue capacities or latency targets.
 
 ## 2.1.0 (2026-12-08)
