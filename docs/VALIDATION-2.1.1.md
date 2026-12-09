@@ -1,6 +1,6 @@
 # Orange Pi 2.1.1 reliability candidate — 2026-12-09
 
-This candidate implements audit items 1–4, 7 and 8 on `fix/2.1.1-waiting-screen`, alongside the previously prepared waiting-screen changes. It is not a published release.
+This candidate implements audit items 1–8 on `fix/2.1.1-waiting-screen`, alongside the previously prepared waiting-screen changes. It is not a published release.
 
 ## Changes
 
@@ -10,6 +10,8 @@ This candidate implements audit items 1–4, 7 and 8 on `fix/2.1.1-waiting-scree
 | 2: H.264 bounds | SPS/PPS IDs, narrow Exp-Golomb fields, frame-number/POC shifts, reference counts and coded geometry are checked before narrowing kernel controls. Empty/truncated headers fail safely. |
 | 3: Cedrus completion | The V4L2 device is nonblocking. Request timeout/error returns before dequeuing; OUTPUT index/error flags and request reinitialization are checked. The existing 500 ms failure timeout is unchanged. |
 | 4: Independent audio recovery | Missing/broken HDMI audio clears only the obsolete PCM generation. Fresh audio retries the output device; video continues. Reopening uses an in-place fade, with no added samples. |
+| 5: USB head-of-line blocking | A full two-slot video queue no longer waits inside the shared parser. A dropped dependent picture gates later P/B pictures until a fresh IDR; only queued, unpinned pictures can be replaced by an IDR. Audio/status handling continues. |
+| 6: Measurement boundaries | Contributing USB read completions, assembly, enqueue/dequeue, decoder-ready callback, presentation start, submission and vblank have separate monotonic timestamps. |
 | 7: Installation transaction | Both dock executables, the frozen SysDVR executable, units and service options are staged and restored together on failure. Notify readiness and a stable worker PID are required; a running manager alone is insufficient. |
 | 8: Actual renderer | The diagnostic mode follows successful NV12 or GPU submission, including GPU fallback. The idle-screen suffix still describes the saved preference before a stream arrives. |
 
@@ -34,16 +36,45 @@ The version is anchored to the bottom-right screen corner. The audio-device deta
 
 | Item | Remaining work | Priority |
 | --- | --- | --- |
-| 5 | Prevent waiting on the video queue from blocking the shared USB/audio reader, while preserving H.264 references and bounded buffering. | After instrumentation; requires live cadence/audio measurements. |
-| 6 | Timestamp USB completion, packet assembly, queueing, decode and DRM/vblank separately so internal waiting is visible in measurements. | First next step before optimizing cadence. |
 | 9 | Initialize EGL/GPU lazily when direct NV12 is usable, keeping fallback and overlays functional. | Optional startup/resource improvement; measure benefit. |
 | 10 | Cache NV12 framebuffer imports per decoder buffer/generation, with correct lease lifetime and invalidation. | Optional optimization; profile before adopting. |
 
 ## Remaining live validation
 
-The Switch was unavailable during this work. USB streaming, real HDMI audio loss/recovery during a game, actual NV12/GPU transitions and a fresh latency/cadence run still require a connected Switch. Passing replay/unit tests does not prove those live scenarios or demonstrate the absence of rare underruns.
+The initial reliability/UI work was validated without a Switch. The later ingress/timing follow-up is additionally exercised during a live game (results below). Real HDMI audio-device removal/recovery and forced NV12/GPU transitions remain untested in that live run. Passing replay/unit tests or a short game run does not demonstrate the absence of rare underruns.
 
 The user identified the earlier console freeze as undervolting-related. These changes do not attribute that freeze to the dock.
+
+
+## Live ingress/timing follow-up — 2026-12-09
+
+Host Release and ASan/UBSan (LeakSanitizer disabled under ptrace), and native arm64 Release builds pass all **14 CTest targets**. The new ingress test fills both slots with a pinned decoder item, feeds overflow/audio/dependent video in one USB read, and verifies continued audio parsing, IDR gating and safe replacement. Protocol tests verify split-packet and same-read timestamps; analyzer tests verify stage decomposition and reject invalid ordering. The frozen legacy backend integrity check remains clean.
+
+The candidate was installed on the live dock while the user played. The manager, kernel, console binaries and queue capacities were unchanged. Hot client replacement needed two startup retries before framed USB traffic became usable; a second measurement activation also needed two retries. Startup is therefore a remaining handoff issue, not counted as a successful uninterrupted transition. The measurement environment was kept across retries and removed from systemd's next-start configuration after a real trace appeared. No further restart was needed to collect data.
+
+The saved trace spans about 132.7 seconds. The steady window excludes the first 10 seconds after its first frame and covers **119.95 seconds / 3590 presented frames**, all direct **NV12**. The same worker PID remained alive through the window; the two startup restarts did not increase during it.
+
+| Host interval | Mean, ms | p95, ms |
+| --- | ---: | ---: |
+| USB-tail read completion → submission | 8.160 | 11.833 |
+| USB-tail read completion → reported vblank | 17.501 | 23.499 |
+| Parser after USB completion | 0.043 | 0.131 |
+| Enqueue/copy | 0.045 | 0.140 |
+| Video queue | 0.057 | 0.051 |
+| Decoder-ready callback | 7.937 | 11.380 |
+| Renderer/submission | 0.064 | 0.108 |
+| Submission → reported vblank | 9.340 | 16.301 |
+
+The contributing-USB-read span averages 1.648 ms (p95 3.779 ms) and is separate from the tail-read-to-submission aggregate. These numbers depend on the current game/scene and host timing boundary; they are not a controlled comparison against the earlier 6.15 ms release run or an end-to-end latency measurement.
+
+Remaining observations:
+
+- One compressed-video overflow/drop with IDR recovery happened during startup. The cumulative ingress counters remained at one across the steady window; no new video session/reset was logged in that window.
+- **Two ALSA underrun/write-error events** occurred during the steady window. Eliminating decoder backpressure does not eliminate all audio underruns.
+- Presented rate was **29.917 fps**. There were **230 presentation intervals over 42 ms**; 144 match the analyzer's adjacent-short/regular-arrival correlation. This remains a cadence issue and does not establish its cause. Several longer gaps coincide with gaps already present at the host USB completion boundary.
+- The prior client recorded a maximum reader wait on the decoder queue of 29.288 ms before replacement. It ran a different, much longer interval including menu transitions and build activity, so its error counts are not an A/B comparison.
+
+Raw traces, fixed-window summaries, service logs and native test results are retained in `/home/vlplay/sysdvr/project-notes/opi-ingress-2026-12-09/`. Native source/build and the previous executable are retained in `/opt/sysdvr-211-ingress` on the dock. Trace column definitions and overload semantics are documented in `VIDEO-TIMING.md`.
 
 ## Local evidence and recovery
 
@@ -51,3 +82,73 @@ The user identified the earlier console freeze as undervolting-related. These ch
 - Original running installation backup: `/root/sysdvr-211-before-hardening.tar.gz` on the dock.
 - Build/test/deployment and rollback logs: `/opt/sysdvr-211-hardening/*.log`.
 - Local run records: `/home/vlplay/sysdvr/project-notes/opi-hardening-2026-12-09/`.
+
+## Follow-up: locating the 230 long display intervals
+
+The same saved steady two-minute trace was reanalysed without restarting the
+owner's game. The worker still had PID 12781 and NRestarts=2 on inspection.
+An additional completed 9000-frame trace was copied for local evidence; its
+startup section is excluded from the following counts.
+
+For successive presented frames, the exact accounting identity is:
+
+`display interval = USB-tail arrival interval + change in arrival-to-submission duration + change in submission-to-vblank wait`.
+
+These are mutually exclusive **observed boundary categories**, not root-cause
+labels. Presented arrivals omit frames not presented.
+
+| Boundary of the long interval | Count |
+| --- | ---: |
+| Arrival and submission intervals both at most 42 ms; vblank interval about 50 ms | 187 |
+| Arrival interval at most 42 ms, submission interval over 42 ms | 15 |
+| Arrival interval already over 42 ms | 28 |
+| Total | 230 |
+
+All 202 arrival intervals in the first two categories were between 25 and 42 ms.
+For example, one pair arrived 35.285 ms apart and was submitted 35.559 ms apart,
+but its vblank marks were 50.000 ms apart: the second frame had to wait longer
+for the refresh boundary. This does not require a missing source frame. The
+maximum submission-to-vblank wait across the window was 16.895 ms, approximately
+one 60 Hz refresh, with no evidence here of a persistent output backlog.
+The interval histogram was 3130 around 33.33 ms, 229 around 16.67 ms, 219 around
+50 ms, four around 66.67 ms, six around 83.33 ms and one around 100 ms.
+227 of the 230 long intervals had consecutive source video sequence numbers;
+three skipped one sequence each. Sequence continuity is not proof of regular
+Switch capture or regular host USB delivery.
+
+The 15 submission-expansion cases include changes in decoding/work duration;
+the 28 late-arrival cases are already irregular before the decoder sees the
+complete packet. Neither category proves a Switch clock drop. Source capture,
+encoding, USB delivery and host scheduling remain inseparable without upstream
+timestamps. The principal observed pattern is refresh quantization of a jittery
+30 FPS stream on 60 Hz HDMI. No pacing wait or extra buffer was added: forcing
+even cadence by holding frames would conflict with the latency requirement.
+The analyzer now emits this decomposition and synthetic tests cover each boundary.
+
+### Comparing 6.5 ms with the current approximately 8 ms
+
+The 2.1.0 final minute measured **6.152 ms mean / 6.562 ms p95** from parser
+callback receipt to HDMI submission. The current steady window is **8.160 ms
+mean / 11.833 ms p95** from completion of the contributing tail USB read to
+submission. Thus 6.5 ms was the old p95, not its mean. Recomputing the current
+trace from callback entry gives **8.118 ms mean**; the earlier timing boundary
+adds only **0.043 ms** and does not explain the approximately 1.97 ms difference
+between means.
+
+Current decoder-stage mean is 7.937 ms; the remaining stages from USB tail to
+submission sum to about 0.223 ms. Consecutive 150-frame decoder averages range
+from **6.224 to 9.429 ms** within the same steady run. The owner identifies the
+old scene as static and this run as dynamic. Content-dependent H.264 decoding
+cost is therefore a plausible explanation, consistent with this variation, but
+there is no matched-scene old/new replay proving the entire difference is
+content rather than a regression. The decoder safety changes inspect error
+returns/bounds and add no deliberate normal-path waiting; ingress capacity and
+ALSA buffers are unchanged. The current point sample was 1.416 GHz CPU and
+62.999 C; it is not a clock/throttling history for the captured interval.
+
+A controlled comparison requires identical recorded compressed input, same board
+clocks/temperature/build settings and matching timestamp boundaries on both
+versions. It was not run concurrently with the owner's game, since a second
+hardware-decoder benchmark would contaminate playback and the measurement.
+No claim of a measured latency improvement or a disproven regression is made.
+Local detailed evidence: `project-notes/opi-ingress-2026-12-09/cadence-analysis.json`.

@@ -29,9 +29,11 @@ int sft_header_decode(sft_header *h, const uint8_t b[SFT_HEADER_SIZE])
     }
     return 0;
 }
-int sft_parser_feed(sft_parser *p, const uint8_t *data, size_t len, sft_packet_cb cb, void *ctx)
+int sft_parser_feed_timed(sft_parser *p, const uint8_t *data, size_t len, uint64_t usb_ns, sft_packet_cb cb, void *ctx)
 {
     while (len) {
+        if(!p->header_used)p->usb_first_ns=usb_ns;
+        p->usb_complete_ns=usb_ns;
         if (p->header_used < SFT_HEADER_SIZE) {
             size_t n = SFT_HEADER_SIZE - p->header_used;
             if (n > len) n = len;
@@ -56,5 +58,9 @@ int sft_parser_feed(sft_parser *p, const uint8_t *data, size_t len, sft_packet_c
         }
     }
     return 0;
+}
+int sft_parser_feed(sft_parser *p,const uint8_t *data,size_t len,sft_packet_cb cb,void *ctx)
+{
+    return sft_parser_feed_timed(p,data,len,0,cb,ctx);
 }
 void sft_parser_destroy(sft_parser *p) { free(p->payload); memset(p, 0, sizeof *p); }

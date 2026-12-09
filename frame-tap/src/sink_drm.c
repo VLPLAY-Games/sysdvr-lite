@@ -66,6 +66,8 @@ typedef struct {
     nv12_scanout *direct; int direct_tried;
     int diagnostic_mode;
     uint64_t inflight_ready; double work_sum,work_samples[150];
+    sft_frame_timing inflight_timing;
+    double stage_samples[SFT_TIMING_STAGES][150];unsigned stage_n;
     uint64_t inflight_recv;      /* arrival time of the frame in the pending flip */
     double lat_sum, lat_max, lat_samples[150]; unsigned lat_n;
     uint64_t cadence_prev; double cadence_sum, cadence_max;
@@ -147,15 +149,36 @@ static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec, void *dat
     /* Optional per-frame evidence, no scheduling or buffering policy change. */
     static FILE *trace;
     static int trace_opened;
+    static unsigned trace_frames;
     if(!trace_opened) {
         trace_opened=1;
         const char *path=getenv("SYSDVR_VIDEO_TRACE");
         if(path) { trace=fopen(path,"wx");if(!trace)perror("video trace"); }
     }
-    if(trace) {
-        fprintf(trace,"%llu,%llu,%llu\n",(unsigned long long)d->inflight_recv,
-                (unsigned long long)d->inflight_ready,(unsigned long long)tick);
-        /* Diagnostic sessions end with normal exit; stdio flushes there. */
+    if(trace && trace_frames<9000) {
+        const sft_frame_timing *t=&d->inflight_timing;
+        fprintf(trace,"%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%u,%d\n",
+                (unsigned long long)d->inflight_recv,(unsigned long long)d->inflight_ready,(unsigned long long)tick,
+                (unsigned long long)t->usb_first_ns,(unsigned long long)t->assembled_ns,
+                (unsigned long long)t->enqueued_ns,(unsigned long long)t->dequeued_ns,
+                (unsigned long long)t->decode_start_ns,(unsigned long long)t->decoded_ns,
+                (unsigned long long)t->show_ns,t->sequence,d->diagnostic_mode);
+        trace_frames++;
+        if(trace_frames%150==0)fflush(trace);
+        if(trace_frames==9000){fclose(trace);trace=NULL;fprintf(stderr,"video trace: 9000-frame capture complete\n");}
+    }
+    uint64_t stage_times[10];
+    if(sft_stage_times(&d->inflight_timing,d->inflight_ready,tick,stage_times)) {
+        for(int k=0;k<SFT_TIMING_STAGES;k++)d->stage_samples[k][d->stage_n]=(stage_times[k+1]-stage_times[k])/1e6;
+        if(++d->stage_n==150) {
+            static const char *names[SFT_TIMING_STAGES]={"usb_read_span","parser","enqueue","queue","prepare","decode","present_queue","render_submit","vblank_wait"};
+            for(int k=0;k<SFT_TIMING_STAGES;k++) {
+                double sum=0;for(int j=0;j<150;j++)sum+=d->stage_samples[k][j];
+                qsort(d->stage_samples[k],150,sizeof(double),compare_double);
+                fprintf(stderr,"video stage ms: %s avg %.3f p95 %.3f\n",names[k],sum/150,d->stage_samples[k][142]);
+            }
+            d->stage_n=0;
+        }
     }
     double work=d->inflight_ready>=d->inflight_recv?(d->inflight_ready-d->inflight_recv)/1e6:0;
     d->work_samples[d->lat_n]=work;d->work_sum+=work;
@@ -534,7 +557,7 @@ static void warmup(sink *s)
 static void diagnostic_video_mode(drm *d,int mode)
 {
     if(d->diagnostic_mode==mode)return;
-    d->diagnostic_mode=mode;
+    d->diagnostic_mode=mode;d->stage_n=0;
     fprintf(stderr,"diagnostic video mode: %s\n",mode==2?"NV12":"GPU");
     d->lat_n=0;d->work_sum=d->lat_sum=d->lat_max=0;
     d->cadence_prev=0;d->cadence_sum=d->cadence_max=0;
@@ -549,6 +572,7 @@ static int gpu_present(drm *d,dbuf *b,const frame *f)
         d->first = 0;
     } else {
         wait_flip(d);
+        d->inflight_timing=f->timing;
         d->inflight_recv = f->recv_ns;
         d->inflight_ready=now_ns();
         if (!drmModePageFlip(d->fd, d->crtc, b->fb, DRM_MODE_PAGE_FLIP_EVENT, d)) {
@@ -564,6 +588,8 @@ static int gpu_present(drm *d,dbuf *b,const frame *f)
 static void show_locked(sink *s, const frame *f)
 {
     drm *d = s->priv;
+    uint64_t show_ns=now_ns();
+    frame timed=*f;timed.timing.show_ns=show_ns;f=&timed;
     gl_setup(d);
     /* Retire the last flip before writing the buffer that may still be front. */
     wait_flip(d);
@@ -585,6 +611,7 @@ static void show_locked(sink *s, const frame *f)
         if(!nv12_scanout_show(d->direct,f,&tick)) {
             diagnostic_video_mode(d,2);
             d->inflight_ready=nv12_scanout_submit_ns(d->direct);
+            d->inflight_timing=f->timing;
             d->inflight_recv=f->recv_ns;
             if(tick)on_flip(d->fd,0,(unsigned)(tick/1000000000ull),(unsigned)(tick%1000000000ull/1000),d);
             status_led_frame();return;

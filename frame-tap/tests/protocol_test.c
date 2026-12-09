@@ -14,6 +14,11 @@ static int accept(void *ctx,const sft_header *h,const uint8_t *p) {
     (void)ctx; for(unsigned i=0;i<h->length;i++)assert(p[i]==(uint8_t)i);
     count++; return 0;
 }
+static int timed_accept(void *ctx,const sft_header *h,const uint8_t *data) {
+    sft_parser *p=ctx;(void)h;(void)data;
+    assert(p->usb_first_ns==(count?300:100));assert(p->usb_complete_ns==300);
+    count++;return 0;
+}
 int main(void) {
     const unsigned lens[]={512,4096,0x220000,192};
     size_t total=0; for(unsigned i=0;i<4;i++)total+=32+lens[i];
@@ -44,5 +49,13 @@ int main(void) {
     assert(!sft_header_decode(&h,b));assert(h.flags&SFT_SOURCE_MENU);
     header(b,SFT_AUDIO|SFT_SOURCE_MENU,4096);assert(sft_header_decode(&h,b));
     header(b,SFT_H264|SFT_SOURCE_KNOWN,4096);assert(!sft_header_decode(&h,b));
+    /* A split packet retains the first read completion; all packets that end
+     * in one read share that completion even when callbacks take time. */
+    uint8_t timed[72]={0};header(timed,SFT_H264,4);header(timed+36,SFT_H264,4);
+    sft_parser t={0};count=0;
+    assert(!sft_parser_feed_timed(&t,timed,10,100,timed_accept,&t));
+    assert(!sft_parser_feed_timed(&t,timed+10,20,200,timed_accept,&t));
+    assert(!sft_parser_feed_timed(&t,timed+30,sizeof timed-30,300,timed_accept,&t));
+    assert(count==2);sft_parser_destroy(&t);
     free(stream); puts("SFTR protocol tests passed"); return 0;
 }

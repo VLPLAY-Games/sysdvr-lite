@@ -2,6 +2,7 @@
 #define DECODER_H
 #include <stddef.h>
 #include <stdint.h>
+#include "sft_frame_timing.h"
 
 typedef enum { PIX_I420 = 0, PIX_NV12 = 1 } pix_format;
 
@@ -23,7 +24,8 @@ typedef struct {
     void *owner;
     void (*retain)(void *owner, int buf_id);
     void (*release)(void *owner, int buf_id);
-    uint64_t recv_ns;        /* when the packet carrying this frame arrived (latency stats) */
+    uint64_t recv_ns;        /* completion of the host USB read containing the packet tail */
+    sft_frame_timing timing;
 } frame;
 
 typedef void (*frame_cb)(void *ctx, const frame *f);
