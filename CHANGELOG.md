@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.2 (Unreleased)
+
+### Installation
+- Add `--install-kernel` to installer/updater: download the pinned, validated exp3 bundle with mandatory archive SHA256 verification, platform preflight and existing boot rollback protection. Manual reboot and post-boot confirmation remain required.
+- Keep `--kernel-bundle PATH` for offline installation and reject combining the two options. Preserve the renderer preference unless `--direct-nv12` or `--gpu` is supplied. Ordinary updates do not install a kernel.
+
+### Investigation in progress
+- Missing screenshot click and audio in in-game system dialogs; Ultrahand artifacts and reduced HOME frame rate remain open. The first test candidate did not fix Ultrahand and was rolled back; no new Switch payload is included.
+
 ## 2.1.1 (2026-12-09)
 
 ### Waiting screen

@@ -1,4 +1,6 @@
-# sysdvr-lite 2.1.1
+# sysdvr-lite 2.1.2 (unreleased)
+
+> **2.1.2 development:** optional kernel download/install through `--install-kernel` in installer/updater. Tested source and binary deployment on Orange Pi; video/audio runtime and the stable Switch payload remain unchanged. [Validation](docs/VALIDATION-2.1.2.md).
 
 > **2.1.1:** refreshed waiting screen, stricter video validation, independent audio recovery, cached NV12 framebuffers, on-demand GPU initialization and transactional update rollback. The short black game/menu transition remains; buffer sizes, kernel and Switch binaries are unchanged. [Validation and limits](docs/VALIDATION-2.1.1.md).
 
@@ -107,6 +109,8 @@ The board updater does not replace Switch SD files. Update the console package s
 
 ## Optional direct NV12 / kernel update
 
+For automatic download of the validated kernel, use `sudo ./install.sh --install-kernel --direct-nv12` or `sudo ./update.sh --install-kernel --direct-nv12`. The kernel is pinned to the tested exp3 release, with a mandatory SHA256 check. `--install-kernel` alone preserves the video preference. Reboot manually, then confirm using the command below; no automatic reboot or confirmation is performed.
+
 GPU conversion remains the default on a new installation. To enable the tested direct path, download `sysdvr-lite-opi-zero2w-nv12-kernel-6.18.57-exp3.tar.gz` and its `.sha256` from [2.1.0](https://github.com/VLPLAY-Games/sysdvr-lite/releases/tag/v2.1.0), verify with `sha256sum -c`, then:
 
 ```sh
@@ -118,7 +122,7 @@ sudo python3 /var/lib/sysdvr-kernel/install-kernel.py confirm
 
 Installation is restricted to the tested Armbian Orange Pi Zero 2W / 6.18.57 baseline. It retains stock files and DTB, creates a versioned initramfs, and saves the previous boot selection. Without confirmation, a userspace timer restores that selection and reboots. **A kernel failing before systemd still needs physical microSD recovery.** This is not a universal Armbian kernel upgrade. [Requirements, rollback and commands](docs/INSTALL-UPDATE-2.1.0.md).
 
-`sudo ./update.sh --gpu` returns to GPU rendering; `--direct-nv12` requests NV12 on an already supported kernel. Unsupported capabilities fall back to GPU. Ordinary updates preserve the saved renderer and do not install a kernel. The internal `/opt/sysdvr-dock-2.0.0` service path is retained for compatibility; its VERSION file now says 2.1.1.
+`sudo ./update.sh --gpu` returns to GPU rendering; `--direct-nv12` requests NV12 on an already supported kernel. Unsupported capabilities fall back to GPU. Ordinary updates preserve the saved renderer and do not install a kernel. The internal `/opt/sysdvr-dock-2.0.0` service path is retained for compatibility; its VERSION file now says 2.1.2.
 
 To upgrade from **2.0.0 or 1.3.1**, fetch the new scripts first, then run them (replace the checkout path if needed):
 
@@ -140,7 +144,7 @@ Fetching first avoids continuing inside the old updater after its pull. Settings
 ```sh
 systemctl status sysdvr-dock sysdvr-dock-frametap sysdvr-dock-waiting sysdvr-lite
 journalctl -u sysdvr-dock -u sysdvr-dock-frametap -u sysdvr-dock-waiting -u sysdvr-lite -f
-cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.1.1
+cat /opt/sysdvr-dock-2.0.0/VERSION    # 2.1.2
 grep Cma /proc/meminfo
 ```
 

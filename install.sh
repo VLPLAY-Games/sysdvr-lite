@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installer for sysdvr-lite 2.1.1 (SysDVR + Frame Tap USB dock).
+# Installer for sysdvr-lite 2.1.2 (SysDVR + Frame Tap USB dock).
 #
 # SUPPORTED ONLY: Orange Pi Zero 2W running Armbian (Debian based).
 # It syncs the clock if needed, installs git and the build dependencies, clones the repository
@@ -23,6 +23,7 @@
 #   --force                      try another arm64 board or distro (Debian based): skips the Orange Pi Zero 2W check
 #   --language en|ru             interface language (asked on first interactive install, default en)
 #   --direct-nv12                request direct NV12 (requires separately installed supported kernel; GPU fallback)
+#   --install-kernel            download and install the validated exp3 kernel (manual reboot/confirmation)
 #   --kernel-bundle PATH        explicitly install validated exp3 kernel; requires reboot/confirmation
 #   --gpu                        use GPU conversion; omit both flags to preserve the preference
 #   --yes, -y                    do not ask for confirmation (required when there is no terminal)
@@ -39,6 +40,7 @@ VIDEO_MODE=""             # --video-mode: kernel video= parameter, or "off"
 INTERFACE_LANGUAGE=""
 DOCK_VIDEO_MODE=preserve
 KERNEL_BUNDLE=""
+INSTALL_KERNEL=0
 ASSUME_YES=0
 FORCE=0
 BINARY=0                  # prebuilt binary instead of a build on the board
@@ -60,6 +62,7 @@ usage() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --install-kernel) INSTALL_KERNEL=1; shift ;;
         --kernel-bundle) KERNEL_BUNDLE="${2:?missing kernel archive}"; shift 2 ;;
         --direct-nv12) DOCK_VIDEO_MODE=nv12; shift ;;
         --gpu) DOCK_VIDEO_MODE=gpu; shift ;;
@@ -79,6 +82,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+[ "$INSTALL_KERNEL" -eq 0 ] || [ -z "$KERNEL_BUNDLE" ] || die "choose --install-kernel or --kernel-bundle, not both"
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
 [ "$(findmnt -no FSTYPE / 2>/dev/null)" != overlay ] || die "the read-only root is on (tools/readonly-root.sh): nothing written now would survive a reboot. Run: sudo /opt/sysdvr-lite/tools/readonly-root.sh disable, reboot, run this again, then enable it and reboot"
 [ -z "$INTERFACE_LANGUAGE" ] || [ "$INTERFACE_LANGUAGE" = en ] || [ "$INTERFACE_LANGUAGE" = ru ] || die "--language must be en or ru"
@@ -184,6 +188,15 @@ if [ -z "$INTERFACE_LANGUAGE" ]; then
             esac
         done
     fi
+fi
+
+# Reject unsupported kernel installation before building or deploying clients.
+if [ "$INSTALL_KERNEL" -eq 1 ] || [ -n "$KERNEL_BUNDLE" ]; then
+    if ! command -v python3 >/dev/null; then
+        apt-get "${APT_OPTS[@]}" update
+        apt-get "${APT_OPTS[@]}" install -y --no-install-recommends python3 ca-certificates
+    fi
+    python3 "$HERE/tools/install-release-kernel.py" --check
 fi
 
 # ---- packages -------------------------------------------------------------------------------
@@ -302,8 +315,8 @@ EXEC="/usr/local/bin/sysdvr-lite $(sed -n 's/^SYSDVR_OPTS="\(.*\)"$/\1/p' "$OPTS
 step "Enabling automatic USB source selection"
 sh "$HERE/dock/deploy.sh" "$DOCK_BUILD" "$DOCK_VIDEO_MODE"
 if [ "$BINARY" -eq 1 ]; then touch "$HERE/.binary-install"; else rm -f "$HERE/.binary-install"; fi
-if [ -n "$KERNEL_BUNDLE" ]; then
-    python3 "$HERE/dock/kernel/de33-nv12/install-kernel.py" install "$KERNEL_BUNDLE"
+if [ "$INSTALL_KERNEL" -eq 1 ] || [ -n "$KERNEL_BUNDLE" ]; then
+    python3 "$HERE/tools/install-release-kernel.py" ${KERNEL_BUNDLE:+"$KERNEL_BUNDLE"}
     REBOOT_NEEDED=1
 fi
 

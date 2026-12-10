@@ -1,4 +1,4 @@
-# Frame Tap receiver — sysdvr-lite 2.1.1
+# Frame Tap receiver — sysdvr-lite 2.1.2
 
 USB SFTR v2 receiver, Cedrus stateless H.264 decoder, DMA-BUF/Panfrost conversion and direct DRM/KMS output. The independent `dock/` build keeps the SysDVR runtime frozen at 1.3.1.
 
@@ -22,3 +22,12 @@ For user installation, hardware validation and limitations see the [main README]
 ## 2.1.1 maintenance release
 
 The dock adds stricter decoder/DRM checks, independent audio recovery, NV12 framebuffer caching, on-demand GPU initialization, stage timing and transactional deployment. The reference-preserving two-slot queue remains; drop/IDR and transition-snapshot experiments are excluded. Short black game/menu transitions and rare audio underruns remain documented. Kernel and console binaries are unchanged. [Release validation](../docs/VALIDATION-2.1.1.md).
+
+## 2.1.2 installer update (unreleased)
+
+Installer and updater accept `--install-kernel` to fetch the pinned exp3 archive
+with mandatory SHA256 verification and existing platform/boot rollback checks.
+`--kernel-bundle PATH` retains offline installation. Reboot and confirmation
+remain manual. The ordinary update preserves kernel and renderer settings.
+Video/audio runtime and the stable Switch payload are unchanged from 2.1.1;
+the unsuccessful Ultrahand experiment is excluded.

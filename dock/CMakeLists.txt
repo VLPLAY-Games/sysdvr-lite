@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(sysdvr_dock VERSION 2.1.1 LANGUAGES C)
+project(sysdvr_dock VERSION 2.1.2 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Wextra -Werror)
@@ -106,3 +106,5 @@ target_compile_options(sft-nv12-cache-test PRIVATE -UNDEBUG -ffunction-sections 
 target_link_options(sft-nv12-cache-test PRIVATE "LINKER:--gc-sections" "LINKER:--wrap=drmPrimeFDToHandle" "LINKER:--wrap=drmModeAddFB2" "LINKER:--wrap=drmIoctl" "LINKER:--wrap=drmModeRmFB" "LINKER:--wrap=drmModeAtomicCommit" "LINKER:--wrap=drmCrtcGetSequence")
 target_link_libraries(sft-nv12-cache-test PRIVATE PkgConfig::DISPLAY)
 add_test(NAME sft-nv12-cache COMMAND sft-nv12-cache-test)
+
+add_test(NAME dock-kernel-download COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel_download_test.py)

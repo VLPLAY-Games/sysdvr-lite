@@ -1,4 +1,4 @@
-# sysdvr-lite 2.1.1 dock manager
+# sysdvr-lite 2.1.2 dock manager
 
 The released SysDVR 1.3.1 source, binary, unit and configuration are retained.
 The new manager chooses one systemd-owned display client from USB sysfs IDs:
@@ -81,3 +81,12 @@ can pause briefly; after a Switch reboot, Ultrahand may need one open/close cycl
 ## 2.1.1 maintenance release
 
 The dock adds stricter decoder/DRM checks, independent audio recovery, NV12 framebuffer caching, on-demand GPU initialization, stage timing and transactional deployment. The reference-preserving two-slot queue remains; drop/IDR and transition-snapshot experiments are excluded. Short black game/menu transitions and rare audio underruns remain documented. Kernel and console binaries are unchanged. [Release validation](../docs/VALIDATION-2.1.1.md).
+
+## 2.1.2 installer update (unreleased)
+
+Installer and updater accept `--install-kernel` to fetch the pinned exp3 archive
+with mandatory SHA256 verification and existing platform/boot rollback checks.
+`--kernel-bundle PATH` retains offline installation. Reboot and confirmation
+remain manual. The ordinary update preserves kernel and renderer settings.
+Video/audio runtime and the stable Switch payload are unchanged from 2.1.1;
+the unsuccessful Ultrahand experiment is excluded.
